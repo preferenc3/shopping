@@ -1,0 +1,17 @@
+{
+  "name": "CoșSmart — Cumpărături Inteligente MD",
+  "short_name": "CoșSmart",
+  "description": "Compară coșul în Bălți și Chișinău cu calcul combustibil, oferte multi-pachet și traseu optim multi-magazin.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

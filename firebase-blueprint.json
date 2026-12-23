@@ -1,0 +1,99 @@
+{
+  "entities": {
+    "CatalogProduct": {
+      "title": "Catalog Product",
+      "description": "Shared product metadata across Bălți and Chișinău stores",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "nameRo": { "type": "string", "maxLength": 140 },
+        "nameRu": { "type": "string", "maxLength": 140 },
+        "nameEn": { "type": "string", "maxLength": 140 },
+        "category": { "type": "string", "maxLength": 40 },
+        "unit": { "type": "string", "maxLength": 40 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "emoji": { "type": "string", "maxLength": 16 },
+        "accent": { "type": "string", "maxLength": 32 },
+        "searchKeywords": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp or ISO-8601 UTC string", "maxLength": 40 }
+      },
+      "required": ["id", "nameRo", "nameRu", "nameEn", "category", "unit", "emoji", "updatedAt"]
+    },
+    "CatalogOffer": {
+      "title": "Catalog Offer",
+      "description": "Price and multi-buy promotional rule for a product at a specific store chain and city",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 140 },
+        "productId": { "type": "string", "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "chainId": { "type": "string", "maxLength": 40 },
+        "city": { "type": "string", "enum": ["balti", "chisinau", "all"] },
+        "unitPrice": { "type": "number" },
+        "priceType": { "type": "string", "enum": ["fixed", "approx"] },
+        "cardRequired": { "type": "boolean" },
+        "cardUnitPrice": { "type": "number" },
+        "minPromoQty": { "type": "integer" },
+        "promoTotalPrice": { "type": "number" },
+        "promoLabelRo": { "type": "string", "maxLength": 120 },
+        "promoLabelRu": { "type": "string", "maxLength": 120 },
+        "promoLabelEn": { "type": "string", "maxLength": 120 },
+        "validUntil": { "type": "string", "maxLength": 32 },
+        "source": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "description": "Firestore timestamp or ISO-8601 UTC string", "maxLength": 40 }
+      },
+      "required": ["id", "productId", "chainId", "city", "unitPrice", "priceType", "cardRequired", "updatedAt"]
+    },
+    "PriceProposal": {
+      "title": "Price Proposal",
+      "description": "User-submitted price change waiting for admin approval or rejection",
+      "type": "object",
+      "properties": {
+        "submitterId": { "type": "string", "maxLength": 128 },
+        "submitterName": { "type": "string", "maxLength": 120 },
+        "city": { "type": "string", "enum": ["balti", "chisinau"] },
+        "chainId": { "type": "string", "maxLength": 40 },
+        "storeName": { "type": "string", "maxLength": 120 },
+        "productId": { "type": "string", "maxLength": 80, "pattern": "^[A-Za-z0-9_-]+$" },
+        "productName": { "type": "string", "maxLength": 140 },
+        "currentPrice": { "type": "number" },
+        "proposedPrice": { "type": "number" },
+        "offerId": { "type": "string", "maxLength": 140 },
+        "note": { "type": "string", "maxLength": 300 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected"] },
+        "reviewedBy": { "type": "string", "description": "Admin UID", "maxLength": 128 },
+        "createdAt": { "type": "string", "description": "Firestore serverTimestamp" },
+        "reviewedAt": { "type": "string", "description": "Firestore serverTimestamp" }
+      },
+      "required": [
+        "submitterId",
+        "submitterName",
+        "city",
+        "chainId",
+        "storeName",
+        "productId",
+        "productName",
+        "currentPrice",
+        "proposedPrice",
+        "offerId",
+        "note",
+        "status",
+        "reviewedBy",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/catalog_products/{productId}": {
+      "schema": "CatalogProduct",
+      "description": "Catalog products managed by admin and served publicly via backend /api/catalog"
+    },
+    "/catalog_offers/{offerId}": {
+      "schema": "CatalogOffer",
+      "description": "Store chain prices and multi-buy promos managed by admin and served via /api/catalog"
+    },
+    "/price_proposals/{proposalId}": {
+      "schema": "PriceProposal",
+      "description": "Pending, approved, and rejected price change suggestions moderated by admin"
+    }
+  }
+}

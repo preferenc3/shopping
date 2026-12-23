@@ -1,0 +1,292 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// Collection catalog_products (ID: productId matching ^[A-Za-z0-9_-]{1,80}$) ->
+//   id: string (required, == productId), nameRo/nameRu/nameEn: string (required, non-blank, <= 140),
+//   category: enum of 11 known categories (required), unit: string (required, non-blank, <= 40),
+//   brand: string (optional, <= 80), emoji: string (required, non-blank, <= 16),
+//   accent: hex color or '' (optional), searchKeywords: string (optional, <= 300),
+//   updatedAt: timestamp or ISO-8601 UTC string (required)
+//
+// Collection catalog_offers (ID: productId__chainId__city) ->
+//   id: string (required, == offerId == productId + '__' + chainId + '__' + city, <= 140),
+//   productId: string (required, immutable on update, <= 80),
+//   chainId: enum of 19 store chains (required, immutable on update),
+//   city: enum ['balti','chisinau','all'] (required, immutable on update),
+//   unitPrice: number > 0 <= 50000 (required), priceType: enum ['fixed','approx'] (required),
+//   cardRequired: bool (required), cardUnitPrice: number >= 0 <= 50000 (optional; > 0 && <= unitPrice when cardRequired),
+//   minPromoQty: int (0 or 2..100, optional), promoTotalPrice: number (0 when minPromoQty==0 else > 0, optional),
+//   promoLabelRo/Ru/En: string (optional, <= 120), validUntil: string (optional, <= 32),
+//   source: string (optional, <= 120), updatedAt: timestamp or ISO-8601 UTC string (required)
+//
+// Collection price_proposals (ID: auto) ->
+//   submitterId: string (required, immutable, == request.auth.uid on create),
+//   submitterName: string (required, immutable, matches token name, verified email, or 'Utilizator', <= 120),
+//   city: enum ['balti','chisinau'] (required, immutable),
+//   chainId: enum of 19 store chains (required, immutable),
+//   storeName: string (required, immutable, canonical name for chainId, <= 120),
+//   productId: string (required, immutable, must exist in catalog_products on create),
+//   productName: string (required, immutable, matches catalog_products.nameRo on create, <= 140),
+//   currentPrice: number >= 0 (required, immutable, matches live city-or-__all offer unitPrice or 0 if absent),
+//   proposedPrice: number > 0 <= 50000 (required, immutable, != currentPrice on create),
+//   offerId: string (required, immutable, strictly city-precedent productId__chainId__city or __all),
+//   note: string (required, immutable, <= 300),
+//   status: enum ['pending','approved','rejected'] (required, 'pending' on create),
+//   reviewedBy: string (required, '' on create, admin uid on update, <= 128),
+//   createdAt: timestamp == request.time on create (required, immutable),
+//   reviewedAt: timestamp == request.time on update (absent on create, required on update)
+//
+// Access Matrix:
+// catalog_products -> get/list: admin only (public read served via server.js Admin SDK); create/update/delete: admin only
+// catalog_offers -> get: authenticated users (live offer price lookup); list: admin only; create/update/delete: admin only
+// price_proposals -> get/list: admin or submitter (submitterId == request.auth.uid);
+//                    create: authenticated submitter;
+//                    update: admin only (status pending -> approved/rejected);
+//                    delete: admin or submitter while status == 'pending'
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isAuthenticated()
+        && request.auth.token.get('email', '') == 'denisperju06@gmail.com'
+        && request.auth.token.get('email_verified', false) == true;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidString(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen && val.trim().size() >= 1;
+    }
+
+    function isValidProductId(val) {
+      return val is string && val.size() >= 1 && val.size() <= 80 && val.matches('^[A-Za-z0-9_-]+$');
+    }
+
+    function isKnownChain(chainId) {
+      return chainId in [
+        'linella', 'local', 'slavena', 'kaufland', 'metro', 'bonus', 'fourchette',
+        'casa_curata', 'bucuria', 'victoria', 'primul', 'cip', 'prometeu', 'jysk',
+        'terminal', 'briliant', 'nr1', 'fidesco', 'velmart'
+      ];
+    }
+
+    function isValidChainStoreName(chainId, storeName) {
+      return (chainId == 'linella' && storeName == 'Linella')
+        || (chainId == 'local' && storeName == 'Local')
+        || (chainId == 'slavena' && storeName == 'Slavena')
+        || (chainId == 'kaufland' && storeName == 'Kaufland')
+        || (chainId == 'metro' && storeName == 'METRO')
+        || (chainId == 'bonus' && storeName == 'Bonus')
+        || (chainId == 'fourchette' && storeName == 'Fourchette')
+        || (chainId == 'casa_curata' && storeName == 'Casa Curată')
+        || (chainId == 'bucuria' && storeName == 'Bucuria')
+        || (chainId == 'victoria' && storeName == 'Victoria (24/24)')
+        || (chainId == 'primul' && storeName == 'Primul')
+        || (chainId == 'cip' && storeName == 'Cip Market')
+        || (chainId == 'prometeu' && storeName == 'Prometeu')
+        || (chainId == 'jysk' && storeName == 'JYSK')
+        || (chainId == 'terminal' && storeName == 'Terminal')
+        || (chainId == 'briliant' && storeName == 'Briliant')
+        || (chainId == 'nr1' && storeName == 'Nr1')
+        || (chainId == 'fidesco' && storeName == 'Fidesco')
+        || (chainId == 'velmart' && storeName == 'Velmart');
+    }
+
+    function isKnownCategory(cat) {
+      return cat in [
+        'bakery', 'dairy', 'produce', 'meat', 'pantry', 'sweets',
+        'snacks', 'drinks', 'household', 'home', 'electronics'
+      ];
+    }
+
+    function isValidUpdatedAt(val) {
+      return val is timestamp
+        || (val is string && val.size() <= 40 && val.matches('^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}([.]\\d{1,3})?Z$'));
+    }
+
+    function isValidCatalogProduct(data) {
+      return hasRequiredFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'emoji', 'updatedAt'])
+        && hasOnlyAllowedFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'brand', 'emoji', 'accent', 'searchKeywords', 'updatedAt'])
+        && isValidProductId(data.id)
+        && isNonEmptyString(data.nameRo, 140)
+        && isNonEmptyString(data.nameRu, 140)
+        && isNonEmptyString(data.nameEn, 140)
+        && isKnownCategory(data.category)
+        && isNonEmptyString(data.unit, 40)
+        && isNonEmptyString(data.emoji, 16)
+        && isValidUpdatedAt(data.updatedAt)
+        && (!('brand' in data) || isValidString(data.brand, 80))
+        && (!('accent' in data) || (data.accent is string && (data.accent == '' || data.accent.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('searchKeywords' in data) || isValidString(data.searchKeywords, 300));
+    }
+
+    function isValidPromoAndCard(data) {
+      return ((data.get('minPromoQty', 0) == 0 && data.get('promoTotalPrice', 0) == 0)
+          || (data.get('minPromoQty', 0) >= 2 && data.get('promoTotalPrice', 0) > 0))
+        && (!data.cardRequired
+          || (data.get('cardUnitPrice', 0) > 0 && data.get('cardUnitPrice', 0) <= data.unitPrice));
+    }
+
+    function isValidCatalogOffer(data) {
+      return hasRequiredFields(['id', 'productId', 'chainId', 'city', 'unitPrice', 'priceType', 'cardRequired', 'updatedAt'])
+        && hasOnlyAllowedFields([
+          'id', 'productId', 'chainId', 'city', 'unitPrice', 'priceType',
+          'cardRequired', 'cardUnitPrice', 'minPromoQty', 'promoTotalPrice',
+          'promoLabelRo', 'promoLabelRu', 'promoLabelEn', 'validUntil', 'source', 'updatedAt'
+        ])
+        && isNonEmptyString(data.id, 140)
+        && isValidProductId(data.productId)
+        && isKnownChain(data.chainId)
+        && data.city in ['balti', 'chisinau', 'all']
+        && data.id == data.productId + '__' + data.chainId + '__' + data.city
+        && data.unitPrice is number && data.unitPrice > 0 && data.unitPrice <= 50000
+        && data.priceType in ['fixed', 'approx']
+        && data.cardRequired is bool
+        && isValidUpdatedAt(data.updatedAt)
+        && (!('cardUnitPrice' in data) || (data.cardUnitPrice is number && data.cardUnitPrice >= 0 && data.cardUnitPrice <= 50000))
+        && (!('minPromoQty' in data) || (data.minPromoQty is int && data.minPromoQty >= 0 && data.minPromoQty <= 100))
+        && (!('promoTotalPrice' in data) || (data.promoTotalPrice is number && data.promoTotalPrice >= 0 && data.promoTotalPrice <= 500000))
+        && isValidPromoAndCard(data)
+        && (!('promoLabelRo' in data) || isValidString(data.promoLabelRo, 120))
+        && (!('promoLabelRu' in data) || isValidString(data.promoLabelRu, 120))
+        && (!('promoLabelEn' in data) || isValidString(data.promoLabelEn, 120))
+        && (!('validUntil' in data) || isValidString(data.validUntil, 32))
+        && (!('source' in data) || isValidString(data.source, 120));
+    }
+
+    function isValidProposalSubmitterName(name) {
+      return isNonEmptyString(name, 120)
+        && (name == request.auth.token.get('name', '')
+          || (request.auth.token.get('email_verified', false) == true
+            && name == request.auth.token.get('email', ''))
+          || name == 'Utilizator');
+    }
+
+    function matchesLiveOfferPrice(data) {
+      return (exists(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__' + data.city))
+          && data.offerId == data.productId + '__' + data.chainId + '__' + data.city
+          && data.currentPrice == get(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__' + data.city)).data.get('unitPrice', -1))
+        || (!exists(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__' + data.city))
+          && exists(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__all'))
+          && data.offerId == data.productId + '__' + data.chainId + '__all'
+          && data.currentPrice == get(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__all')).data.get('unitPrice', -1))
+        || (!exists(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__' + data.city))
+          && !exists(/databases/$(database)/documents/catalog_offers/$(data.productId + '__' + data.chainId + '__all'))
+          && data.offerId == data.productId + '__' + data.chainId + '__' + data.city
+          && data.currentPrice == 0);
+    }
+
+    function isValidPriceProposal(data) {
+      return hasRequiredFields([
+          'submitterId', 'submitterName', 'city', 'chainId', 'storeName',
+          'productId', 'productName', 'currentPrice', 'proposedPrice',
+          'offerId', 'note', 'status', 'reviewedBy', 'createdAt'
+        ])
+        && hasOnlyAllowedFields([
+          'submitterId', 'submitterName', 'city', 'chainId', 'storeName',
+          'productId', 'productName', 'currentPrice', 'proposedPrice',
+          'offerId', 'note', 'status', 'reviewedBy', 'createdAt', 'reviewedAt'
+        ])
+        && isNonEmptyString(data.submitterId, 128)
+        && isNonEmptyString(data.submitterName, 120)
+        && data.city in ['balti', 'chisinau']
+        && isKnownChain(data.chainId)
+        && isValidChainStoreName(data.chainId, data.storeName)
+        && isValidProductId(data.productId)
+        && isNonEmptyString(data.productName, 140)
+        && data.currentPrice is number && data.currentPrice >= 0 && data.currentPrice <= 50000
+        && data.proposedPrice is number && data.proposedPrice > 0 && data.proposedPrice <= 50000
+        && isNonEmptyString(data.offerId, 140)
+        && (data.offerId == data.productId + '__' + data.chainId + '__' + data.city
+          || data.offerId == data.productId + '__' + data.chainId + '__all')
+        && isValidString(data.note, 300)
+        && data.status in ['pending', 'approved', 'rejected']
+        && isValidString(data.reviewedBy, 128)
+        && data.createdAt is timestamp
+        && (!('reviewedAt' in data) || data.reviewedAt is timestamp);
+    }
+
+    match /catalog_products/{productId} {
+      allow get, list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidCatalogProduct(request.resource.data)
+        && request.resource.data.id == productId;
+      allow update: if isAdmin()
+        && isValidCatalogProduct(request.resource.data)
+        && request.resource.data.id == productId
+        && areImmutableFieldsUnchanged(['id']);
+      allow delete: if isAdmin();
+    }
+
+    match /catalog_offers/{offerId} {
+      allow get: if isAuthenticated();
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidCatalogOffer(request.resource.data)
+        && request.resource.data.id == offerId;
+      allow update: if isAdmin()
+        && isValidCatalogOffer(request.resource.data)
+        && request.resource.data.id == offerId
+        && areImmutableFieldsUnchanged(['id', 'productId', 'chainId', 'city']);
+      allow delete: if isAdmin();
+    }
+
+    match /price_proposals/{proposalId} {
+      allow get: if isAuthenticated()
+        && resource != null
+        && (isAdmin() || resource.data.get('submitterId', '') == request.auth.uid);
+      allow list: if isAuthenticated()
+        && (isAdmin() || resource.data.submitterId == request.auth.uid);
+      allow create: if isAuthenticated()
+        && isValidPriceProposal(request.resource.data)
+        && request.resource.data.submitterId == request.auth.uid
+        && isValidProposalSubmitterName(request.resource.data.submitterName)
+        && request.resource.data.proposedPrice != request.resource.data.currentPrice
+        && exists(/databases/$(database)/documents/catalog_products/$(request.resource.data.productId))
+        && request.resource.data.productName == get(/databases/$(database)/documents/catalog_products/$(request.resource.data.productId)).data.get('nameRo', '')
+        && matchesLiveOfferPrice(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reviewedBy == ''
+        && !('reviewedAt' in request.resource.data);
+      allow update: if isAdmin()
+        && isValidPriceProposal(request.resource.data)
+        && areImmutableFieldsUnchanged([
+          'submitterId', 'submitterName', 'city', 'chainId', 'storeName',
+          'productId', 'productName', 'currentPrice', 'proposedPrice', 'offerId', 'note', 'createdAt'
+        ])
+        && resource.data.status == 'pending'
+        && (request.resource.data.status == 'approved' || request.resource.data.status == 'rejected')
+        && request.resource.data.reviewedBy == request.auth.uid
+        && ('reviewedAt' in request.resource.data)
+        && request.resource.data.reviewedAt == request.time;
+      allow delete: if isAdmin()
+        || (isAuthenticated()
+          && resource != null
+          && resource.data.get('submitterId', '') == request.auth.uid
+          && resource.data.get('status', '') == 'pending');
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
