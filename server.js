@@ -435,6 +435,13 @@ app.post('/api/routes', (req, res) => {
   });
 });
 
+app.get('/api/maps-config', (_req, res) => {
+  return res.json({
+    apiKey: process.env.GOOGLE_MAPS_CLIENT_KEY || '',
+    mapId: process.env.GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID',
+  });
+});
+
 const distDir = path.join(__dirname, 'dist');
 app.use(express.static(distDir));
 app.use((req, res, next) => {

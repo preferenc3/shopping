@@ -96,8 +96,12 @@ export function RouteMap({
   routeError,
   height = '420px',
 }: RouteMapProps) {
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-  const mapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID';
+  const envApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
+  const envMapId = import.meta.env.VITE_GOOGLE_MAPS_MAP_ID || 'DEMO_MAP_ID';
+  const [runtimeConfig, setRuntimeConfig] = useState<{ apiKey: string; mapId: string } | null>(
+    envApiKey ? { apiKey: envApiKey, mapId: envMapId } : null
+  );
+  const [loadingConfig, setLoadingConfig] = useState(!envApiKey);
   const [selected, setSelected] = useState<{ branch: StoreBranch; stopIdx?: number } | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -106,6 +110,43 @@ export function RouteMap({
       setAuthError('Google Maps authentication failed (gm_authFailure). Verify API key restrictions and quota.');
     };
   }, []);
+
+  useEffect(() => {
+    if (envApiKey) return;
+    let cancelled = false;
+    fetch('/api/maps-config')
+      .then(async (resp) => {
+        const data = await resp.json().catch(() => null);
+        if (cancelled) return;
+        setRuntimeConfig({
+          apiKey: typeof data?.apiKey === 'string' ? data.apiKey : '',
+          mapId: typeof data?.mapId === 'string' && data.mapId ? data.mapId : 'DEMO_MAP_ID',
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setRuntimeConfig({ apiKey: '', mapId: 'DEMO_MAP_ID' });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingConfig(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [envApiKey]);
+
+  const apiKey = runtimeConfig?.apiKey || '';
+  const mapId = runtimeConfig?.mapId || 'DEMO_MAP_ID';
+
+  if (loadingConfig) {
+    return (
+      <div
+        className="flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 text-xs text-slate-500 dark:border-slate-700 dark:bg-slate-800/40"
+        style={{ width: '100%', height }}
+      >
+        Se încarcă harta...
+      </div>
+    );
+  }
 
   if (!apiKey || authError) {
     return (
