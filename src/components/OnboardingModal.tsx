@@ -2,6 +2,8 @@ import React from 'react';
 import { Check, MapPin } from 'lucide-react';
 import { STORE_CHAINS } from '../data/chains.js';
 import { t } from '../i18n/translations';
+import { ModalDialog } from './ui/ModalDialog';
+import { StoreBadge } from './ui/StoreBadge';
 import type { CityId, Language } from '../types';
 
 interface OnboardingModalProps {
@@ -24,41 +26,48 @@ export function OnboardingModal({
   const cardChains = STORE_CHAINS.filter((c) => c.hasCard && c.cities.includes(city));
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-        <div className="mb-4 text-center">
-          <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-2xl text-white shadow-md">
-            🛒
-          </div>
-          <h2 className="text-xl font-extrabold">{t(lang, 'appName')}</h2>
-          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
-            {t(lang, 'welcomeCardPrompt')}
-          </p>
-        </div>
-
-        <div className="mb-5 grid grid-cols-2 gap-3">
+    <ModalDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onStart();
+      }}
+      title={t(lang, 'appName')}
+      description={t(lang, 'welcomeCardPrompt')}
+      maxWidthClass="max-w-lg"
+      footer={
+        <button
+          type="button"
+          onClick={onStart}
+          className="w-full rounded-xl bg-emerald-700 py-2.5 text-sm font-semibold text-white transition hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+        >
+          {t(lang, 'startShoppingBtn')}
+        </button>
+      }
+    >
+      <div className="space-y-5">
+        <div className="grid grid-cols-2 gap-3">
           {(['balti', 'chisinau'] as CityId[]).map((cid) => (
             <button
               key={cid}
               type="button"
               onClick={() => onSelectCity(cid)}
-              className={`flex items-center justify-center gap-2 rounded-xl border-2 py-3 text-sm font-bold transition ${
+              className={`flex items-center justify-center gap-2 rounded-xl border py-3 text-sm font-semibold transition ${
                 city === cid
-                  ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
-                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  ? 'border-emerald-700 bg-emerald-50 text-emerald-900 dark:border-emerald-500 dark:bg-emerald-950/35 dark:text-emerald-200'
+                  : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-800/50 dark:text-slate-300'
               }`}
             >
-              <MapPin className="h-4 w-4" />
+              <MapPin className="h-4 w-4" strokeWidth={1.75} />
               {cid === 'balti' ? t(lang, 'cityBalti') : t(lang, 'cityChisinau')}
             </button>
           ))}
         </div>
 
-        <div className="mb-5">
-          <div className="mb-2 text-xs font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+        <div>
+          <div className="mb-2.5 text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
             {t(lang, 'cardsBtn')}
           </div>
-          <div className="flex flex-wrap gap-2">
+          <div className="grid grid-cols-2 gap-2">
             {cardChains.map((c) => {
               const active = ownedCards.includes(c.id);
               return (
@@ -66,28 +75,28 @@ export function OnboardingModal({
                   key={c.id}
                   type="button"
                   onClick={() => onToggleCard(c.id)}
-                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
+                  className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
                     active
-                      ? 'border-emerald-600 bg-emerald-600 text-white'
-                      : 'border-slate-300 bg-white text-slate-700 hover:border-emerald-500 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-200'
+                      ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950 dark:border-emerald-500 dark:bg-emerald-950/30 dark:text-emerald-100'
+                      : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                   }`}
                 >
-                  {active ? <Check className="h-3.5 w-3.5" /> : <span>{c.emoji}</span>}
-                  {c.name}
+                  <StoreBadge chainId={c.id} size="sm" />
+                  <span
+                    className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                      active
+                        ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-500'
+                        : 'border-slate-300 dark:border-slate-600'
+                    }`}
+                  >
+                    {active && <Check className="h-2.5 w-2.5" strokeWidth={3} />}
+                  </span>
                 </button>
               );
             })}
           </div>
         </div>
-
-        <button
-          type="button"
-          onClick={onStart}
-          className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white shadow-md hover:bg-emerald-700"
-        >
-          {t(lang, 'startShoppingBtn')}
-        </button>
       </div>
-    </div>
+    </ModalDialog>
   );
 }

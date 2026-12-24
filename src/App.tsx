@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
 import {
-  ShoppingCart,
+  ShoppingBag,
   MapPin,
   Clock,
   Car,
@@ -18,20 +19,25 @@ import {
   Navigation,
   CheckSquare,
   Square,
-  Sparkles,
   Tag,
-  Edit3,
+  PencilLine,
   Store,
   Layers,
-  Crosshair,
+  LocateFixed,
   BookmarkCheck,
   AlertCircle,
   ExternalLink,
+  Fuel,
+  Route,
+  Sparkles,
+  Loader2,
+  QrCode,
+  Check,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from './firebase';
 import { PRODUCT_CATEGORIES, STORE_CHAINS, getChainById } from './data/chains.js';
-import { getProductName, getPromoLabel, t } from './i18n/translations';
+import { getProductName, t } from './i18n/translations';
 import {
   decodeShareFromUrl,
   encodeShareUrl,
@@ -56,6 +62,9 @@ import { HistoryModal } from './components/HistoryModal';
 import { ProposePriceModal } from './components/ProposePriceModal';
 import { AdminModal } from './components/AdminModal';
 import { OnboardingModal } from './components/OnboardingModal';
+import { StoreBadge } from './components/ui/StoreBadge';
+import { ProductThumb } from './components/ui/ProductThumb';
+import { CategoryIcon } from './components/ui/CategoryIcon';
 import type {
   BrowseMode,
   CartItem,
@@ -64,6 +73,7 @@ import type {
   CityId,
   Language,
   LatLng,
+  LiveDealItem,
   OptimizeMode,
   PurchaseHistoryEntry,
   ReceiptPlan,
@@ -88,6 +98,11 @@ export default function App() {
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [offers, setOffers] = useState<CatalogOffer[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
+
+  // Live API deals state (METRO, Bonus, Mooldo flyers)
+  const [liveQuery, setLiveQuery] = useState('lapte');
+  const [liveResults, setLiveResults] = useState<LiveDealItem[]>([]);
+  const [loadingLive, setLoadingLive] = useState(false);
 
   // Stores from live Google Places API via /api/stores
   const [cityCenter, setCityCenter] = useState<LatLng>({ lat: 47.7617, lng: 27.9289 });
@@ -143,7 +158,6 @@ export default function App() {
     setTimeout(() => setToast(null), 3200);
   }, []);
 
-  // Theme class sync
   useEffect(() => {
     document.documentElement.classList.toggle('dark', prefs.theme === 'dark');
     savePrefs(prefs);
@@ -157,18 +171,15 @@ export default function App() {
     saveHistory(history);
   }, [history]);
 
-  // Auth listener
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (u) => setUser(u));
     return () => unsub();
   }, []);
 
-  // Load IndexedDB card images
   useEffect(() => {
     void getAllCardImages().then(setCardImages);
   }, []);
 
-  // Check URL ?share= on initial load
   useEffect(() => {
     const shared = decodeShareFromUrl();
     if (shared) {
@@ -182,7 +193,6 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Fetch catalog from Firestore via backend
   const fetchCatalog = useCallback(async (refresh = false, idToken?: string) => {
     setLoadingCatalog(true);
     try {
@@ -202,7 +212,38 @@ export default function App() {
     void fetchCatalog();
   }, [fetchCatalog]);
 
-  // Fetch live stores for current city via Google Places API proxy
+  // Live deals query (debounced, only active when "Live deals" tab is opened)
+  useEffect(() => {
+    if (browseMode !== 'live') return;
+    const q = liveQuery.trim();
+    if (q.length < 2) {
+      setLiveResults([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setLoadingLive(true);
+      try {
+        const resp = await fetch(
+          `/api/live-deals?q=${encodeURIComponent(q)}&city=${prefs.city}&lang=${lang}`
+        );
+        const data = await resp.json().catch(() => ({}));
+        if (!cancelled) {
+          setLiveResults(Array.isArray(data.results) ? data.results : []);
+        }
+      } catch {
+        if (!cancelled) setLiveResults([]);
+      } finally {
+        if (!cancelled) setLoadingLive(false);
+      }
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [browseMode, liveQuery, prefs.city, lang]);
+
+  // Fetch live stores for current city
   useEffect(() => {
     let cancelled = false;
     setLoadingStores(true);
@@ -234,7 +275,7 @@ export default function App() {
     };
   }, [prefs.city]);
 
-  // Debounced Google Places Autocomplete for starting address
+  // Debounced Google Places Autocomplete for start address
   useEffect(() => {
     const q = addrQuery.trim();
     if (q.length < 3) {
@@ -262,7 +303,7 @@ export default function App() {
           .filter((x: { placeId: string; text: string }) => x.placeId && x.text);
         setAddrSuggestions(list);
       } catch {
-        // Ignore silent autocomplete network errors
+        // Silent
       }
     }, 350);
     return () => clearTimeout(timer);
@@ -273,7 +314,9 @@ export default function App() {
     setAddrQuery(label);
     try {
       const token = sessionTokenRef.current || '';
-      const resp = await fetch(`/api/places/${encodeURIComponent(placeId)}?sessionToken=${encodeURIComponent(token)}`);
+      const resp = await fetch(
+        `/api/places/${encodeURIComponent(placeId)}?sessionToken=${encodeURIComponent(token)}`
+      );
       sessionTokenRef.current = null;
       const data = await resp.json().catch(() => null);
       if (!resp.ok || !data?.location) return;
@@ -283,7 +326,7 @@ export default function App() {
         startAddress: data.formattedAddress || label,
       }));
     } catch {
-      // Ignore
+      // Silent
     }
   };
 
@@ -327,7 +370,6 @@ export default function App() {
 
   const ownedCardsSet = useMemo(() => new Set(prefs.ownedCards), [prefs.ownedCards]);
 
-  // Offers indexed by product
   const offersByProduct = useMemo(() => {
     const map = new Map<string, CatalogOffer[]>();
     for (const o of offers) {
@@ -339,7 +381,6 @@ export default function App() {
     return map;
   }, [offers, prefs.city]);
 
-  // Filtered catalog products
   const filteredProducts = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return products.filter((p) => {
@@ -354,7 +395,6 @@ export default function App() {
     });
   }, [products, selectedCategory, browseMode, selectedChainFilter, offersByProduct, searchQuery]);
 
-  // Run optimization engine
   const optimization = useMemo(
     () =>
       buildOptimizationPlan({
@@ -423,7 +463,6 @@ export default function App() {
     startLocation.lng,
   ]);
 
-  // Fetch real road polyline & distance from /api/routes (debounced, no retry on error)
   const routeKey = useMemo(() => {
     if (!optimization) return '';
     const base =
@@ -522,7 +561,7 @@ export default function App() {
       { productId: 'bomboane_dorin', qty: 1 },
       { productId: 'capsule_masina_spalat', qty: 1 },
     ]);
-    showToast('Exemplu încărcat: verifică Bonul Standard vs Recomandat și traseul!');
+    showToast('Exemplu încărcat: compară Bon Standard cu Bon Recomandat.');
   };
 
   const handleSaveToHistory = () => {
@@ -555,7 +594,7 @@ export default function App() {
     const url = encodeShareUrl(prefs.city, cart);
     const lines = cart.map((ci) => {
       const p = products.find((x) => x.id === ci.productId);
-      return `• ${p ? getProductName(p, lang) : ci.productId} ×${ci.qty}`;
+      return `- ${p ? getProductName(p, lang) : ci.productId} x${ci.qty}`;
     });
     const text = `${t(lang, 'appName')} (${prefs.city === 'chisinau' ? t(lang, 'cityChisinau') : t(lang, 'cityBalti')}):\n${lines.join('\n')}\n${url}`;
     try {
@@ -564,7 +603,7 @@ export default function App() {
         return;
       }
     } catch {
-      // User cancelled or share unsupported, fallback to clipboard
+      // Fallback
     }
     try {
       await navigator.clipboard.writeText(url);
@@ -576,36 +615,41 @@ export default function App() {
 
   const totalCartItems = cart.reduce((acc, i) => acc + i.qty, 0);
   const cityChains = STORE_CHAINS.filter((c) => c.cities.includes(prefs.city));
+  const fuelPerKm = ((prefs.consumptionLPer100Km * prefs.fuelPricePerL) / 100).toFixed(2);
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors dark:bg-slate-950 dark:text-slate-100">
-      {/* Toast notification */}
+    <div className="min-h-screen bg-[#f6f7f6] text-slate-900 transition-colors dark:bg-[#0b0e0d] dark:text-slate-100">
+      {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 left-1/2 z-50 -translate-x-1/2 rounded-full bg-slate-900 px-5 py-2.5 text-xs font-bold text-white shadow-xl dark:bg-emerald-600">
-          {toast}
+        <div
+          role="status"
+          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-slate-900 px-4 py-2.5 text-xs font-semibold text-white shadow-xl dark:bg-emerald-600"
+        >
+          <Check className="h-3.5 w-3.5" />
+          <span>{toast}</span>
         </div>
       )}
 
       {/* Header */}
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-slate-900/95">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-lg text-white shadow-xs">
-              🛒
+      <header className="sticky top-0 z-30 border-b border-slate-200/90 bg-white/95 backdrop-blur-md dark:border-slate-800 dark:bg-[#101513]/95">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-700 text-white shadow-xs dark:bg-emerald-600">
+              <ShoppingBag className="h-4.5 w-4.5" strokeWidth={2} />
             </div>
             <div>
-              <h1 className="text-base font-extrabold leading-tight tracking-tight">
+              <h1 className="font-display text-base font-bold leading-none tracking-tight">
                 {t(lang, 'appName')}
               </h1>
-              <p className="hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
+              <p className="mt-1 hidden text-[11px] text-slate-500 sm:block dark:text-slate-400">
                 {t(lang, 'appSubtitle')}
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            {/* City toggle */}
-            <div className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+          <div className="flex flex-wrap items-center gap-2">
+            {/* City switcher */}
+            <div className="flex rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900">
               {(['balti', 'chisinau'] as CityId[]).map((cid) => (
                 <button
                   key={cid}
@@ -618,10 +662,10 @@ export default function App() {
                       startAddress: '',
                     }))
                   }
-                  className={`rounded-lg px-2.5 py-1 text-xs font-bold transition ${
+                  className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
                     prefs.city === cid
-                      ? 'bg-emerald-600 text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                      ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                      : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                   }`}
                 >
                   {cid === 'balti' ? t(lang, 'cityBalti') : t(lang, 'cityChisinau')}
@@ -635,11 +679,11 @@ export default function App() {
                 setQrViewerChainId(null);
                 setShowCardsModal(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200 dark:hover:border-slate-700"
             >
-              <CreditCard className="h-3.5 w-3.5 text-emerald-600" />
+              <CreditCard className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" strokeWidth={1.75} />
               <span className="hidden md:inline">{t(lang, 'cardsBtn')}</span>
-              <span className="rounded-full bg-emerald-100 px-1.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-900/60 dark:text-emerald-200">
+              <span className="rounded bg-slate-100 px-1.5 text-[10px] font-semibold tabular-nums text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                 {prefs.ownedCards.length}
               </span>
             </button>
@@ -647,32 +691,31 @@ export default function App() {
             <button
               type="button"
               onClick={() => setShowHistoryModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
             >
-              <History className="h-3.5 w-3.5 text-sky-600" />
+              <History className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" strokeWidth={1.75} />
               <span className="hidden md:inline">{t(lang, 'historyBtn')}</span>
             </button>
 
             <button
               type="button"
               onClick={() => setShowAdminModal(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200"
             >
-              <ShieldCheck className="h-3.5 w-3.5 text-amber-600" />
+              <ShieldCheck className="h-3.5 w-3.5 text-slate-500 dark:text-slate-400" strokeWidth={1.75} />
               <span className="hidden lg:inline">{t(lang, 'adminBtn')}</span>
             </button>
 
-            {/* Language selector */}
-            <div className="flex rounded-xl border border-slate-200 bg-slate-100 p-0.5 dark:border-slate-700 dark:bg-slate-800">
+            <div className="flex rounded-lg border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900">
               {(['ro', 'ru', 'en'] as Language[]).map((l) => (
                 <button
                   key={l}
                   type="button"
                   onClick={() => setPrefs((prev) => ({ ...prev, lang: l }))}
-                  className={`rounded-lg px-2 py-1 text-[11px] font-bold uppercase ${
+                  className={`rounded-md px-2 py-1 text-[11px] font-semibold uppercase transition ${
                     lang === l
                       ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
-                      : 'text-slate-500'
+                      : 'text-slate-500 hover:text-slate-900 dark:hover:text-slate-200'
                   }`}
                 >
                   {l}
@@ -680,7 +723,6 @@ export default function App() {
               ))}
             </div>
 
-            {/* Theme toggle */}
             <button
               type="button"
               onClick={() =>
@@ -689,8 +731,8 @@ export default function App() {
                   theme: prev.theme === 'dark' ? 'light' : 'dark',
                 }))
               }
-              className="rounded-xl border border-slate-200 bg-white p-1.5 text-slate-700 hover:border-emerald-500 dark:border-slate-700 dark:bg-slate-800 dark:text-amber-300"
-              title={prefs.theme === 'dark' ? t(lang, 'lightLabel') : t(lang, 'darkLabel')}
+              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-600 transition hover:border-slate-300 dark:border-slate-800 dark:bg-slate-900 dark:text-amber-300"
+              aria-label={prefs.theme === 'dark' ? t(lang, 'lightLabel') : t(lang, 'darkLabel')}
             >
               {prefs.theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </button>
@@ -699,16 +741,15 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5">
-        {/* Control Bar: Location, Time, Transport */}
-        <section className="grid grid-cols-1 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs lg:grid-cols-12 dark:border-slate-800 dark:bg-slate-900">
-          {/* Location picker */}
+        {/* Compact Context Toolbar */}
+        <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:grid-cols-12 dark:border-slate-800 dark:bg-[#131816]">
           <div className="relative space-y-1.5 lg:col-span-5">
-            <label className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
-              <span className="flex items-center gap-1.5">
-                <MapPin className="h-3.5 w-3.5 text-emerald-600" />
+            <label className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" strokeWidth={1.75} />
                 {t(lang, 'yourLocation')}
               </span>
-              <span className="text-[11px] font-medium text-emerald-600">
+              <span className="font-medium normal-case tracking-normal text-emerald-700 dark:text-emerald-400 tabular-nums">
                 {loadingStores ? t(lang, 'noStoresLoaded') : `${openBranches.length} ${t(lang, 'openOnlyCount')}`}
               </span>
             </label>
@@ -719,16 +760,16 @@ export default function App() {
                   value={addrQuery}
                   onChange={(e) => setAddrQuery(e.target.value)}
                   placeholder={prefs.startAddress || t(lang, 'searchAddressPlaceholder')}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:focus:bg-slate-900"
                 />
                 {addrSuggestions.length > 0 && (
-                  <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-slate-900">
+                  <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-[#131816]">
                     {addrSuggestions.map((s) => (
                       <button
                         key={s.placeId}
                         type="button"
                         onClick={() => void handleSelectAddressSuggestion(s.placeId, s.text)}
-                        className="block w-full border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-emerald-50 dark:border-slate-800 dark:hover:bg-slate-800"
+                        className="block w-full border-b border-slate-100 px-3 py-2 text-left text-xs transition hover:bg-emerald-50 dark:border-slate-800 dark:hover:bg-slate-800"
                       >
                         {s.text}
                       </button>
@@ -740,35 +781,34 @@ export default function App() {
                 type="button"
                 onClick={handleUseGps}
                 disabled={gpsBusy}
-                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
               >
-                <Crosshair className="h-3.5 w-3.5" />
+                <LocateFixed className="h-3.5 w-3.5" />
                 {gpsBusy ? t(lang, 'gpsLoading') : t(lang, 'useGps')}
               </button>
             </div>
             {gpsError && <p className="text-[11px] text-rose-600">{gpsError}</p>}
             {storesWarning && (
-              <div role="alert" className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-300">
+              <div role="alert" className="flex items-center gap-1.5 text-[11px] text-amber-700 dark:text-amber-400">
                 <AlertCircle className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{storesWarning}</span>
               </div>
             )}
           </div>
 
-          {/* Shopping time */}
           <div className="space-y-1.5 lg:col-span-3">
-            <label className="flex items-center gap-1.5 text-xs font-bold text-slate-600 dark:text-slate-300">
-              <Clock className="h-3.5 w-3.5 text-sky-600" />
+            <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <Clock className="h-3.5 w-3.5 text-slate-500" strokeWidth={1.75} />
               {t(lang, 'shoppingTime')}
             </label>
             <div className="flex gap-1.5">
               <button
                 type="button"
                 onClick={() => setTimeMode('now')}
-                className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                   timeMode === 'now'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-600 dark:bg-emerald-600'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}
               >
                 {t(lang, 'timeNow')}
@@ -776,10 +816,10 @@ export default function App() {
               <button
                 type="button"
                 onClick={() => setTimeMode('custom')}
-                className={`rounded-xl px-3 py-2 text-xs font-bold ${
+                className={`flex-1 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
                   timeMode === 'custom'
-                    ? 'bg-sky-600 text-white'
-                    : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-600 dark:bg-emerald-600'
+                    : 'border-slate-200 bg-slate-50 text-slate-600 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                 }`}
               >
                 {t(lang, 'timeCustom')}
@@ -790,27 +830,29 @@ export default function App() {
                 type="datetime-local"
                 value={customDateTime}
                 onChange={(e) => setCustomDateTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-slate-50 px-2.5 py-1.5 text-xs dark:border-slate-700 dark:bg-slate-800"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900"
               />
             )}
           </div>
 
-          {/* Transport & fuel math */}
           <div className="space-y-1.5 lg:col-span-4">
-            <label className="flex items-center justify-between text-xs font-bold text-slate-600 dark:text-slate-300">
-              <span>{t(lang, 'transportLabel')}</span>
+            <label className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+              <span className="inline-flex items-center gap-1.5">
+                <Fuel className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" strokeWidth={1.75} />
+                {t(lang, 'transportLabel')}
+              </span>
               {prefs.transportMode === 'car' && (
-                <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400">
-                  {((prefs.consumptionLPer100Km * prefs.fuelPricePerL) / 100).toFixed(2)} {cur}/{t(lang, 'kmUnit')}
+                <span className="font-semibold normal-case tracking-normal text-amber-700 dark:text-amber-400 tabular-nums">
+                  {fuelPerKm} {cur}/{t(lang, 'kmUnit')}
                 </span>
               )}
             </label>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="flex rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
+              <div className="flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-700 dark:bg-slate-900">
                 <button
                   type="button"
                   onClick={() => setPrefs((p) => ({ ...p, transportMode: 'car' }))}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     prefs.transportMode === 'car'
                       ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                       : 'text-slate-500'
@@ -821,7 +863,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => setPrefs((p) => ({ ...p, transportMode: 'walk' }))}
-                  className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-bold ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
                     prefs.transportMode === 'walk'
                       ? 'bg-white text-slate-900 shadow-xs dark:bg-slate-700 dark:text-white'
                       : 'text-slate-500'
@@ -831,7 +873,7 @@ export default function App() {
                 </button>
               </div>
               {prefs.transportMode === 'car' && (
-                <div className="flex items-center gap-1.5 text-[11px]">
+                <div className="flex items-center gap-1.5 text-[11px] text-slate-500 tabular-nums">
                   <input
                     type="number"
                     step="0.5"
@@ -844,10 +886,10 @@ export default function App() {
                         consumptionLPer100Km: Math.max(1, Number(e.target.value) || 7.5),
                       }))
                     }
-                    className="w-14 rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-1 font-bold dark:border-slate-700 dark:bg-slate-800"
+                    className="w-13 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-1.5 font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     title={t(lang, 'consumptionLabel')}
                   />
-                  <span className="text-slate-500">L/100</span>
+                  <span>L/100</span>
                   <input
                     type="number"
                     step="0.5"
@@ -860,286 +902,399 @@ export default function App() {
                         fuelPricePerL: Math.max(1, Number(e.target.value) || 28),
                       }))
                     }
-                    className="w-14 rounded-lg border border-slate-300 bg-slate-50 px-1.5 py-1 font-bold dark:border-slate-700 dark:bg-slate-800"
+                    className="w-13 rounded-lg border border-slate-200 bg-slate-50 px-1.5 py-1.5 font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     title={t(lang, 'fuelPriceLabel')}
                   />
-                  <span className="text-slate-500">{cur}/L</span>
+                  <span>{cur}/L</span>
                 </div>
               )}
             </div>
           </div>
         </section>
 
-        {/* Main 2-column grid */}
+        {/* Main 2-column Workspace */}
         <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
-          {/* LEFT: Product Catalog */}
+          {/* LEFT: Catalog / Store / Live Deals */}
           <section className="space-y-4 xl:col-span-7">
-            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3 dark:border-slate-800 dark:bg-slate-900">
-              {/* Browse mode toggle */}
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex rounded-xl bg-slate-100 p-0.5 dark:bg-slate-800">
-                  <button
-                    type="button"
-                    onClick={() => setBrowseMode('universal')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${
-                      browseMode === 'universal'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Layers className="h-3.5 w-3.5" /> {t(lang, 'browseUniversal')}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setBrowseMode('store')}
-                    className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold ${
-                      browseMode === 'store'
-                        ? 'bg-emerald-600 text-white shadow-xs'
-                        : 'text-slate-600 dark:text-slate-300'
-                    }`}
-                  >
-                    <Store className="h-3.5 w-3.5" /> {t(lang, 'browseByStore')}
-                  </button>
+            <Tabs.Root
+              value={browseMode}
+              onValueChange={(v) => setBrowseMode(v as BrowseMode)}
+              className="space-y-4"
+            >
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] space-y-3 dark:border-slate-800 dark:bg-[#131816]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <Tabs.List className="inline-flex rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900">
+                    <Tabs.Trigger
+                      value="universal"
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition data-[state=active]:bg-white data-[state=active]:text-emerald-800 data-[state=active]:shadow-xs dark:text-slate-400 dark:data-[state=active]:bg-emerald-600 dark:data-[state=active]:text-white"
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                      {t(lang, 'browseUniversal')}
+                    </Tabs.Trigger>
+                    <Tabs.Trigger
+                      value="store"
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition data-[state=active]:bg-white data-[state=active]:text-emerald-800 data-[state=active]:shadow-xs dark:text-slate-400 dark:data-[state=active]:bg-emerald-600 dark:data-[state=active]:text-white"
+                    >
+                      <Store className="h-3.5 w-3.5" />
+                      {t(lang, 'browseByStore')}
+                    </Tabs.Trigger>
+                    <Tabs.Trigger
+                      value="live"
+                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-slate-600 transition data-[state=active]:bg-white data-[state=active]:text-emerald-800 data-[state=active]:shadow-xs dark:text-slate-400 dark:data-[state=active]:bg-emerald-600 dark:data-[state=active]:text-white"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      {t(lang, 'browseLive')}
+                    </Tabs.Trigger>
+                  </Tabs.List>
+
+                  {browseMode === 'store' && (
+                    <div className="flex items-center gap-2">
+                      <StoreBadge chainId={selectedChainFilter} size="sm" showName={false} />
+                      <select
+                        value={selectedChainFilter}
+                        onChange={(e) => setSelectedChainFilter(e.target.value)}
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+                      >
+                        {cityChains.map((c) => (
+                          <option key={c.id} value={c.id}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 </div>
 
-                {browseMode === 'store' && (
-                  <select
-                    value={selectedChainFilter}
-                    onChange={(e) => setSelectedChainFilter(e.target.value)}
-                    className="rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold dark:border-slate-700 dark:bg-slate-800"
-                  >
-                    {cityChains.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.emoji} {c.name}
-                      </option>
-                    ))}
-                  </select>
+                {browseMode === 'live' ? (
+                  <div className="space-y-2">
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={liveQuery}
+                        onChange={(e) => setLiveQuery(e.target.value)}
+                        placeholder={t(lang, 'liveSearchPlaceholder')}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                      {t(lang, 'liveHint')}
+                    </p>
+                  </div>
+                ) : (
+                  <>
+                    <div className="relative">
+                      <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                      <input
+                        type="text"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        placeholder={t(lang, 'searchProductPlaceholder')}
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                      />
+                    </div>
+
+                    <div className="scrollbar-thin flex gap-1.5 overflow-x-auto pb-1">
+                      {PRODUCT_CATEGORIES.map((cat) => {
+                        const label = lang === 'ru' ? cat.ru : lang === 'en' ? cat.en : cat.ro;
+                        const active = selectedCategory === cat.id;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setSelectedCategory(cat.id)}
+                            className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                              active
+                                ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-600 dark:bg-emerald-600'
+                                : 'border-slate-200 bg-slate-50/70 text-slate-600 hover:border-slate-300 hover:text-slate-900 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-300 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            <CategoryIcon categoryId={cat.id} className="h-3.5 w-3.5" />
+                            <span>{label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
                 )}
               </div>
 
-              {/* Search input */}
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={t(lang, 'searchProductPlaceholder')}
-                  className="w-full rounded-xl border border-slate-300 bg-slate-50 py-2.5 pl-9 pr-4 text-sm focus:border-emerald-500 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-800"
-                />
-              </div>
-
-              {/* Visual Category chips */}
-              <div className="scrollbar-thin flex gap-2 overflow-x-auto pb-1">
-                {PRODUCT_CATEGORIES.map((cat) => {
-                  const label = lang === 'ru' ? cat.ru : lang === 'en' ? cat.en : cat.ro;
-                  const active = selectedCategory === cat.id;
-                  return (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setSelectedCategory(cat.id)}
-                      className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition ${
-                        active
-                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-emerald-400 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200'
-                      }`}
-                    >
-                      <span>{cat.emoji}</span>
-                      <span>{label}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Product Grid */}
-            {loadingCatalog ? (
-              <div className="py-12 text-center text-sm text-slate-500">Se încarcă produsele...</div>
-            ) : filteredProducts.length === 0 ? (
-              <div className="rounded-2xl border border-dashed border-slate-300 p-10 text-center text-sm text-slate-500 dark:border-slate-700">
-                {t(lang, 'noProductsFound')}
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {filteredProducts.map((product) => {
-                  const prodOffers = offersByProduct.get(product.id) || [];
-                  const displayOffers =
-                    browseMode === 'store'
-                      ? prodOffers.filter((o) => o.chainId === selectedChainFilter)
-                      : prodOffers;
-
-                  // Find lowest unit offer for preview badge
-                  const sortedOffers = displayOffers
-                    .map((o) => ({ o, eff: getOfferEffectiveUnit(o, ownedCardsSet) }))
-                    .sort((a, b) => a.eff.unitPrice - b.eff.unitPrice);
-                  const best = sortedOffers[0];
-                  const bestChain = best ? getChainById(best.o.chainId) : null;
-                  const hasPromo = prodOffers.some((o) => o.minPromoQty >= 2 && o.promoTotalPrice > 0);
-                  const qtyInCart = getCartQty(product.id);
-
-                  return (
-                    <div
-                      key={product.id}
-                      className={`flex flex-col justify-between rounded-2xl border bg-white p-3.5 shadow-xs transition dark:bg-slate-900 ${
-                        qtyInCart > 0
-                          ? 'border-emerald-500 ring-1 ring-emerald-500/30'
-                          : 'border-slate-200 hover:border-slate-300 dark:border-slate-800 dark:hover:border-slate-700'
-                      }`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl text-2xl shadow-inner"
-                          style={{ backgroundColor: `${product.accent || '#059669'}18` }}
-                        >
-                          {product.emoji}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <h3 className="text-sm font-bold leading-snug">
-                            {getProductName(product, lang)}
-                          </h3>
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            <span>{product.unit}</span>
-                            {product.brand && <span>· {product.brand}</span>}
+              {/* Live deals results */}
+              <Tabs.Content value="live" className="focus:outline-none">
+                {loadingLive ? (
+                  <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>{t(lang, 'liveLoading')}</span>
+                  </div>
+                ) : liveQuery.trim().length < 2 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#131816]">
+                    {t(lang, 'liveEmpty')}
+                  </div>
+                ) : liveResults.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#131816]">
+                    {t(lang, 'liveNoResults')}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                    {liveResults.map((item) => (
+                      <article
+                        key={item.id}
+                        className="group flex flex-col justify-between rounded-2xl border border-slate-200/90 bg-white p-3 transition hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:bg-[#131816] dark:hover:border-slate-700"
+                      >
+                        <div>
+                          <ProductThumb src={item.imageUrl} alt={item.title} size="card" />
+                          <div className="mt-2.5 space-y-1">
+                            <div className="flex items-center justify-between gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                              <span className="truncate">{item.brand || item.source}</span>
+                              {item.unit && <span className="shrink-0">{item.unit}</span>}
+                            </div>
+                            <h3 className="line-clamp-2 text-xs font-semibold leading-snug text-slate-800 dark:text-slate-100">
+                              {item.title}
+                            </h3>
                           </div>
-                          {best && (
-                            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                              <span className="text-sm font-extrabold text-emerald-700 dark:text-emerald-400">
-                                {best.o.priceType === 'approx' ? '~' : ''}
-                                {best.eff.unitPrice.toFixed(2)} {cur}
+                        </div>
+
+                        <div className="mt-3 flex flex-col gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                          <div className="flex items-baseline justify-between gap-1 tabular-nums">
+                            {item.priceMdl > 0 ? (
+                              <span className="text-sm font-bold text-emerald-700 dark:text-emerald-400">
+                                {item.priceMdl.toFixed(2)} {cur}
                               </span>
-                              <span
-                                className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold ${
-                                  best.o.priceType === 'fixed'
-                                    ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200'
-                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200'
-                                }`}
+                            ) : (
+                              <span className="text-xs text-slate-400">—</span>
+                            )}
+                            {item.oldPriceMdl && (
+                              <span className="text-[11px] text-slate-400 line-through">
+                                {item.oldPriceMdl.toFixed(2)}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center justify-between gap-1.5">
+                            {item.chainId ? (
+                              <StoreBadge chainId={item.chainId} size="xs" className="text-[11px]" />
+                            ) : (
+                              <span className="truncate text-[11px] font-medium text-slate-500">
+                                {item.shopTitle}
+                              </span>
+                            )}
+                            {item.dealUrl && (
+                              <a
+                                href={item.dealUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex shrink-0 items-center gap-1 rounded-md border border-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-emerald-600 hover:text-emerald-700 dark:border-slate-700 dark:text-slate-300"
                               >
-                                {best.o.priceType === 'fixed'
-                                  ? t(lang, 'priceFixed')
-                                  : t(lang, 'priceApprox')}
-                              </span>
-                              {bestChain && (
-                                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                                  {bestChain.name}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {hasPromo && (
-                            <div className="mt-1 inline-flex items-center gap-1 rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-800 dark:bg-violet-900/40 dark:text-violet-200">
-                              <Tag className="h-3 w-3" />
-                              {t(lang, 'promoAvailable')}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="mt-3 flex items-center justify-between gap-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
-                        <button
-                          type="button"
-                          onClick={() => setProposeTarget(product)}
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-500 hover:text-emerald-600 dark:text-slate-400"
-                        >
-                          <Edit3 className="h-3 w-3" />
-                          {t(lang, 'proposePrice')}
-                        </button>
-
-                        {qtyInCart === 0 ? (
-                          <button
-                            type="button"
-                            onClick={() => updateCartQty(product.id, 1)}
-                            className="inline-flex items-center gap-1 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            {t(lang, 'addToCart')}
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 rounded-xl bg-emerald-50 p-0.5 dark:bg-emerald-950/60">
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, -1)}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white text-emerald-700 shadow-xs hover:bg-emerald-100 dark:bg-slate-800 dark:text-emerald-300"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                            </button>
-                            <span className="min-w-[24px] text-center text-xs font-extrabold text-emerald-800 dark:text-emerald-200">
-                              {qtyInCart}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => updateCartQty(product.id, 1)}
-                              className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white shadow-xs hover:bg-emerald-700"
-                            >
-                              <Plus className="h-3.5 w-3.5" />
-                            </button>
+                                <ExternalLink className="h-3 w-3" />
+                              </a>
+                            )}
                           </div>
-                        )}
-                      </div>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                )}
+              </Tabs.Content>
+
+              {/* Catalog / By Store grid */}
+              {(['universal', 'store'] as const).map((tabVal) => (
+                <Tabs.Content key={tabVal} value={tabVal} className="focus:outline-none">
+                  {loadingCatalog ? (
+                    <div className="flex items-center justify-center gap-2 py-16 text-sm text-slate-500">
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Se încarcă catalogul...</span>
                     </div>
-                  );
-                })}
-              </div>
-            )}
+                  ) : filteredProducts.length === 0 ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#131816]">
+                      {t(lang, 'noProductsFound')}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                      {filteredProducts.map((product) => {
+                        const prodOffers = offersByProduct.get(product.id) || [];
+                        const displayOffers =
+                          browseMode === 'store'
+                            ? prodOffers.filter((o) => o.chainId === selectedChainFilter)
+                            : prodOffers;
+
+                        const sortedOffers = displayOffers
+                          .map((o) => ({ o, eff: getOfferEffectiveUnit(o, ownedCardsSet) }))
+                          .sort((a, b) => a.eff.unitPrice - b.eff.unitPrice);
+                        const best = sortedOffers[0];
+                        const hasPromo = prodOffers.some(
+                          (o) => o.minPromoQty >= 2 && o.promoTotalPrice > 0
+                        );
+                        const qtyInCart = getCartQty(product.id);
+
+                        return (
+                          <article
+                            key={product.id}
+                            className={`group flex flex-col justify-between rounded-2xl border bg-white p-3 transition dark:bg-[#131816] ${
+                              qtyInCart > 0
+                                ? 'border-emerald-600 shadow-sm dark:border-emerald-500'
+                                : 'border-slate-200/90 hover:border-slate-300 hover:shadow-sm dark:border-slate-800 dark:hover:border-slate-700'
+                            }`}
+                          >
+                            <div>
+                              <div className="relative">
+                                <ProductThumb
+                                  src={product.imageUrl}
+                                  alt={getProductName(product, lang)}
+                                  size="card"
+                                />
+                                {hasPromo && (
+                                  <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md bg-amber-600 px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-xs">
+                                    <Tag className="h-2.5 w-2.5" />
+                                    {t(lang, 'promoAvailable')}
+                                  </span>
+                                )}
+                                {best && (
+                                  <span
+                                    className={`absolute right-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+                                      best.o.priceType === 'fixed'
+                                        ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
+                                        : 'bg-slate-100 text-slate-600 border border-slate-200'
+                                    }`}
+                                  >
+                                    {best.o.priceType === 'fixed'
+                                      ? t(lang, 'priceFixed')
+                                      : t(lang, 'priceApprox')}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="mt-2.5 space-y-1">
+                                <div className="flex items-center justify-between gap-1 text-[10px] font-medium uppercase tracking-wide text-slate-400">
+                                  <span className="truncate">{product.brand || 'Moldova'}</span>
+                                  <span className="shrink-0 tabular-nums">{product.unit}</span>
+                                </div>
+                                <h3 className="line-clamp-2 min-h-[2rem] text-xs font-semibold leading-snug text-slate-800 dark:text-slate-100">
+                                  {getProductName(product, lang)}
+                                </h3>
+                              </div>
+                            </div>
+
+                            <div className="mt-3 space-y-2 border-t border-slate-100 pt-2.5 dark:border-slate-800">
+                              {best && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-display text-sm font-bold text-emerald-700 tabular-nums dark:text-emerald-400">
+                                    {best.o.priceType === 'approx' ? '~' : ''}
+                                    {best.eff.unitPrice.toFixed(2)} {cur}
+                                  </span>
+                                  <StoreBadge
+                                    chainId={best.o.chainId}
+                                    size="xs"
+                                    showName={false}
+                                  />
+                                </div>
+                              )}
+
+                              <div className="flex items-center justify-between gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setProposeTarget(product)}
+                                  className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[11px] font-medium text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 dark:text-slate-400 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+                                  title={t(lang, 'proposePrice')}
+                                >
+                                  <PencilLine className="h-3 w-3" />
+                                </button>
+
+                                {qtyInCart === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => updateCartQty(product.id, 1)}
+                                    className="inline-flex flex-1 items-center justify-center gap-1 rounded-lg bg-emerald-700 px-2.5 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    {t(lang, 'addToCart')}
+                                  </button>
+                                ) : (
+                                  <div className="flex flex-1 items-center justify-between rounded-lg border border-emerald-600/30 bg-emerald-50 p-0.5 dark:border-emerald-500/40 dark:bg-emerald-950/50">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateCartQty(product.id, -1)}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md bg-white text-emerald-800 shadow-xs transition hover:bg-emerald-100 dark:bg-slate-900 dark:text-emerald-300"
+                                    >
+                                      <Minus className="h-3 w-3" />
+                                    </button>
+                                    <span className="text-xs font-bold tabular-nums text-emerald-900 dark:text-emerald-200">
+                                      {qtyInCart}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => updateCartQty(product.id, 1)}
+                                      className="flex h-6 w-6 items-center justify-center rounded-md bg-emerald-700 text-white transition hover:bg-emerald-800 dark:bg-emerald-600"
+                                    >
+                                      <Plus className="h-3 w-3" />
+                                    </button>
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </Tabs.Content>
+              ))}
+            </Tabs.Root>
           </section>
 
-          {/* RIGHT: Basket, Optimization Receipts & Google Maps */}
+          {/* RIGHT: Digital Receipt & Route Planner */}
           <section className="space-y-4 xl:col-span-5">
             <div className="sticky top-20 space-y-4">
-              {/* Basket summary header */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-slate-800 dark:bg-[#131816]">
                 <div className="flex items-center justify-between gap-2">
-                  <h2 className="flex items-center gap-2 text-base font-extrabold">
-                    <ShoppingCart className="h-5 w-5 text-emerald-600" />
-                    {t(lang, 'basketTitle')}
-                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-200">
+                  <h2 className="flex items-center gap-2 font-display text-base font-bold">
+                    <ShoppingBag className="h-4.5 w-4.5 text-emerald-700 dark:text-emerald-400" strokeWidth={2} />
+                    <span>{t(lang, 'basketTitle')}</span>
+                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold tabular-nums text-slate-700 dark:bg-slate-800 dark:text-slate-200">
                       {totalCartItems}
                     </span>
                   </h2>
-                  <div className="flex items-center gap-1.5">
-                    {cart.length > 0 && (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => void handleShareCart()}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold hover:border-emerald-500 dark:border-slate-700"
-                          title={t(lang, 'shareBtn')}
-                        >
-                          <Share2 className="h-3.5 w-3.5 text-sky-600" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCart([]);
-                            setInStoreChecked({});
-                          }}
-                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/30"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </>
-                    )}
-                  </div>
+                  {cart.length > 0 && (
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void handleShareCart()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:text-slate-900 dark:border-slate-700 dark:text-slate-300"
+                        title={t(lang, 'shareBtn')}
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCart([]);
+                          setInStoreChecked({});
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-medium text-rose-600 transition hover:bg-rose-50 dark:border-slate-700 dark:hover:bg-rose-950/30"
+                        title={t(lang, 'clearBasket')}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 {cart.length === 0 ? (
-                  <div className="mt-4 space-y-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 p-5 text-center dark:border-slate-700 dark:bg-slate-800/40">
-                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                  <div className="mt-4 space-y-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-6 text-center dark:border-slate-800 dark:bg-slate-900/40">
+                    <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
                       {t(lang, 'basketEmpty')}
                     </p>
                     <button
                       type="button"
                       onClick={handleLoadDemoBasket}
-                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white hover:bg-emerald-700"
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                     >
-                      <Sparkles className="h-3.5 w-3.5" />
+                      <Route className="h-3.5 w-3.5" />
                       {t(lang, 'loadDemoBasket')}
                     </button>
                   </div>
                 ) : (
-                  <div className="mt-3 space-y-3">
-                    {/* Optimization strategy selector */}
-                    <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+                  <div className="mt-3.5 space-y-3.5">
+                    {/* Optimization strategy */}
+                    <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900">
                       {(
                         [
                           { id: 'optimal', label: t(lang, 'optOptimal') },
@@ -1151,10 +1306,10 @@ export default function App() {
                           key={opt.id}
                           type="button"
                           onClick={() => setOptimizeMode(opt.id)}
-                          className={`rounded-lg px-2 py-1.5 text-[11px] font-bold transition ${
+                          className={`rounded-lg px-2 py-1.5 text-xs font-semibold transition ${
                             optimizeMode === opt.id
-                              ? 'bg-emerald-600 text-white shadow-xs'
-                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-300'
+                              ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
                           }`}
                         >
                           {opt.label}
@@ -1164,146 +1319,149 @@ export default function App() {
 
                     {optimization && activePlan && (
                       <>
-                        {/* Comparison explanation banner */}
                         {optimization.comparisonNote && (
-                          <div className="rounded-xl border border-emerald-200 bg-emerald-50/80 px-3 py-2 text-xs font-medium text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">
-                            <span className="font-bold">{t(lang, 'whyChosenPrefix')} </span>
+                          <div className="rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-2 text-xs leading-relaxed text-emerald-950 dark:border-emerald-900/60 dark:bg-emerald-950/30 dark:text-emerald-200">
+                            <span className="font-semibold">{t(lang, 'whyChosenPrefix')} </span>
                             {optimization.comparisonNote}
                           </div>
                         )}
 
-                        {/* Two Receipts Toggle: Standard vs Recommended */}
-                        <div className="grid grid-cols-2 gap-2">
-                          <button
-                            type="button"
-                            onClick={() => setActiveReceiptTab('standard')}
-                            className={`rounded-xl border-2 p-2.5 text-left transition ${
-                              activeReceiptTab === 'standard'
-                                ? 'border-emerald-600 bg-emerald-50/60 dark:bg-emerald-950/30'
-                                : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50'
-                            }`}
-                          >
-                            <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">
-                              {t(lang, 'receiptStandard')}
-                            </div>
-                            <div className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">
-                              {optimization.standard.realTotal.toFixed(2)} {cur}
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              {optimization.standard.goodsTotal.toFixed(2)} + {optimization.standard.fuelCost.toFixed(2)} ⛽
-                            </div>
-                          </button>
+                        {/* Two Receipts (Radix Tabs, Emerald vs Amber) */}
+                        <Tabs.Root
+                          value={activeReceiptTab}
+                          onValueChange={(v) =>
+                            setActiveReceiptTab(v as 'standard' | 'recommended')
+                          }
+                        >
+                          <Tabs.List className="grid grid-cols-2 gap-2">
+                            <Tabs.Trigger
+                              value="standard"
+                              className="rounded-xl border border-slate-200 bg-white p-3 text-left transition data-[state=active]:border-emerald-600 data-[state=active]:bg-emerald-50/50 dark:border-slate-800 dark:bg-slate-900/50 dark:data-[state=active]:border-emerald-500 dark:data-[state=active]:bg-emerald-950/30"
+                            >
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+                                {t(lang, 'receiptStandard')}
+                              </div>
+                              <div className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                                {optimization.standard.realTotal.toFixed(2)} {cur}
+                              </div>
+                              <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-slate-500">
+                                <span>{optimization.standard.goodsTotal.toFixed(2)}</span>
+                                <span>+</span>
+                                <Fuel className="h-3 w-3" />
+                                <span>{optimization.standard.fuelCost.toFixed(2)}</span>
+                              </div>
+                            </Tabs.Trigger>
 
-                          <button
-                            type="button"
-                            onClick={() => setActiveReceiptTab('recommended')}
-                            className={`relative rounded-xl border-2 p-2.5 text-left transition ${
-                              activeReceiptTab === 'recommended'
-                                ? 'border-violet-600 bg-violet-50/60 dark:bg-violet-950/30'
-                                : 'border-slate-200 bg-white dark:border-slate-700 dark:bg-slate-800/50'
-                            }`}
-                          >
-                            {optimization.hasRecommendedDiff && (
-                              <span className="absolute -top-2 right-2 rounded-full bg-violet-600 px-1.5 py-0.5 text-[9px] font-bold text-white">
-                                PROMO
-                              </span>
-                            )}
-                            <div className="text-[11px] font-bold uppercase tracking-wide text-violet-600 dark:text-violet-400">
-                              {t(lang, 'receiptRecommended')}
-                            </div>
-                            <div className="mt-0.5 text-lg font-extrabold text-slate-900 dark:text-white">
-                              {optimization.recommended.realTotal.toFixed(2)} {cur}
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              {optimization.recommended.goodsTotal.toFixed(2)} + {optimization.recommended.fuelCost.toFixed(2)} ⛽
-                            </div>
-                          </button>
-                        </div>
+                            <Tabs.Trigger
+                              value="recommended"
+                              className="relative rounded-xl border border-slate-200 bg-white p-3 text-left transition data-[state=active]:border-amber-600 data-[state=active]:bg-amber-50/60 dark:border-slate-800 dark:bg-slate-900/50 dark:data-[state=active]:border-amber-500 dark:data-[state=active]:bg-amber-950/25"
+                            >
+                              {optimization.hasRecommendedDiff && (
+                                <span className="absolute right-2.5 top-2.5 rounded bg-amber-600 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-white">
+                                  Promo
+                                </span>
+                              )}
+                              <div className="text-[10px] font-semibold uppercase tracking-wider text-amber-700 dark:text-amber-400">
+                                {t(lang, 'receiptRecommended')}
+                              </div>
+                              <div className="mt-1 font-display text-lg font-bold tabular-nums text-slate-900 dark:text-white">
+                                {optimization.recommended.realTotal.toFixed(2)} {cur}
+                              </div>
+                              <div className="mt-0.5 inline-flex items-center gap-1 text-[11px] tabular-nums text-slate-500">
+                                <span>{optimization.recommended.goodsTotal.toFixed(2)}</span>
+                                <span>+</span>
+                                <Fuel className="h-3 w-3" />
+                                <span>{optimization.recommended.fuelCost.toFixed(2)}</span>
+                              </div>
+                            </Tabs.Trigger>
+                          </Tabs.List>
+                        </Tabs.Root>
 
-                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        <p className="text-[11px] leading-relaxed text-slate-500 dark:text-slate-400">
                           {activeReceiptTab === 'recommended'
                             ? t(lang, 'receiptRecommendedDesc')
                             : t(lang, 'receiptStandardDesc')}
                         </p>
 
-                        {/* Totals breakdown */}
-                        <div className="grid grid-cols-3 gap-2 rounded-xl bg-slate-50 p-2.5 text-center dark:bg-slate-800/60">
-                          <div>
-                            <div className="text-[10px] text-slate-500">{t(lang, 'goodsSubtotal')}</div>
-                            <div className="text-xs font-extrabold">
+                        {/* 3-stat bar */}
+                        <div className="grid grid-cols-3 divide-x divide-slate-200 rounded-xl border border-slate-200 bg-slate-50/80 py-2.5 text-center dark:divide-slate-800 dark:border-slate-800 dark:bg-slate-900/60">
+                          <div className="px-2">
+                            <div className="text-[10px] uppercase tracking-wide text-slate-500">
+                              {t(lang, 'goodsSubtotal')}
+                            </div>
+                            <div className="mt-0.5 text-xs font-bold tabular-nums">
                               {activePlan.goodsTotal.toFixed(2)} {cur}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-[10px] text-slate-500">
-                              {t(lang, 'distanceLabel')} ({activePlan.isRealRoute ? '🛣' : '~'})
+                          <div className="px-2">
+                            <div className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-slate-500">
+                              <Route className="h-3 w-3" />
+                              <span>{activePlan.isRealRoute ? t(lang, 'realRouteBadge') : t(lang, 'estimatedBadge')}</span>
                             </div>
-                            <div className="text-xs font-extrabold">
+                            <div className="mt-0.5 text-xs font-bold tabular-nums">
                               {activePlan.distanceKm.toFixed(1)} {t(lang, 'kmUnit')} · {activePlan.durationMinutes} {t(lang, 'minUnit')}
                             </div>
                           </div>
-                          <div>
-                            <div className="text-[10px] text-slate-500">{t(lang, 'fuelCostLabel')}</div>
-                            <div className="text-xs font-extrabold text-amber-600 dark:text-amber-400">
+                          <div className="px-2">
+                            <div className="inline-flex items-center gap-1 text-[10px] uppercase tracking-wide text-slate-500">
+                              <Fuel className="h-3 w-3" />
+                              <span>{t(lang, 'fuelCostLabel')}</span>
+                            </div>
+                            <div className="mt-0.5 text-xs font-bold tabular-nums text-amber-700 dark:text-amber-400">
                               {activePlan.fuelCost.toFixed(2)} {cur}
                             </div>
                           </div>
                         </div>
 
-                        {/* In-store checklist mode & Quick QR */}
+                        {/* Actions row */}
                         <div className="flex flex-wrap items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => setInStoreMode((v) => !v)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-bold ${
+                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
                               inStoreMode
-                                ? 'bg-slate-900 text-white dark:bg-emerald-600'
-                                : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                                ? 'border-slate-900 bg-slate-900 text-white dark:border-emerald-600 dark:bg-emerald-600'
+                                : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300'
                             }`}
                           >
                             <CheckSquare className="h-3.5 w-3.5" />
                             {t(lang, 'inStoreMode')}
                           </button>
 
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={handleSaveToHistory}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-semibold hover:border-emerald-500 dark:border-slate-700"
-                            >
-                              <BookmarkCheck className="h-3.5 w-3.5 text-emerald-600" />
-                              {t(lang, 'saveHistoryBtn')}
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={handleSaveToHistory}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                          >
+                            <BookmarkCheck className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                            {t(lang, 'saveHistoryBtn')}
+                          </button>
                         </div>
 
-                        {/* Stops list (single round-trip order) */}
-                        <div className="space-y-2.5">
+                        {/* Stops timeline */}
+                        <div className="divide-y divide-slate-200 overflow-hidden rounded-xl border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
                           {activePlan.stops.map((stop, sIdx) => {
                             const chain = getChainById(stop.branch.chainId);
                             const hasQrImg = Boolean(cardImages[stop.branch.chainId]);
                             return (
-                              <div
-                                key={stop.branch.id}
-                                className="rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-700 dark:bg-slate-800/40"
-                              >
+                              <div key={stop.branch.id} className="bg-slate-50/40 p-3 dark:bg-slate-900/30">
                                 <div className="flex items-start justify-between gap-2">
-                                  <div className="flex items-start gap-2">
+                                  <div className="flex items-start gap-2.5 min-w-0">
                                     <span
-                                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-extrabold text-white"
+                                      className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-white"
                                       style={{ backgroundColor: chain.color }}
                                     >
                                       {sIdx + 1}
                                     </span>
-                                    <div>
-                                      <div className="text-xs font-extrabold">{stop.branch.name}</div>
-                                      <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                                    <div className="min-w-0">
+                                      <StoreBadge chainId={stop.branch.chainId} size="xs" className="text-xs" />
+                                      <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
                                         {stop.branch.address}
                                       </div>
                                     </div>
                                   </div>
-                                  <div className="flex flex-col items-end gap-1">
-                                    <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">
+                                  <div className="flex shrink-0 flex-col items-end gap-1">
+                                    <span className="text-xs font-bold tabular-nums text-emerald-700 dark:text-emerald-400">
                                       {stop.subtotal.toFixed(2)} {cur}
                                     </span>
                                     {hasQrImg && (
@@ -1313,26 +1471,27 @@ export default function App() {
                                           setQrViewerChainId(stop.branch.chainId);
                                           setShowCardsModal(true);
                                         }}
-                                        className="rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-bold text-white dark:bg-emerald-600"
+                                        className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white dark:bg-emerald-600"
                                       >
-                                        QR Card
+                                        <QrCode className="h-3 w-3" />
+                                        QR
                                       </button>
                                     )}
                                   </div>
                                 </div>
 
-                                <div className="mt-2 space-y-1.5 border-t border-slate-200/70 pt-2 dark:border-slate-700/70">
+                                <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2.5 dark:border-slate-800">
                                   {stop.items.map((item) => {
                                     const checkKey = `${stop.branch.id}:${item.product.id}`;
                                     const isChecked = Boolean(inStoreChecked[checkKey]);
                                     return (
                                       <div
                                         key={item.product.id}
-                                        className={`flex items-start justify-between gap-2 text-xs ${
-                                          isChecked ? 'opacity-50 line-through' : ''
+                                        className={`flex items-center justify-between gap-2.5 text-xs ${
+                                          isChecked ? 'opacity-45 line-through' : ''
                                         }`}
                                       >
-                                        <div className="flex items-start gap-2 min-w-0">
+                                        <div className="flex min-w-0 items-center gap-2">
                                           {inStoreMode && (
                                             <button
                                               type="button"
@@ -1342,7 +1501,7 @@ export default function App() {
                                                   [checkKey]: !prev[checkKey],
                                                 }))
                                               }
-                                              className="mt-0.5 text-emerald-600"
+                                              className="text-emerald-700 dark:text-emerald-400"
                                             >
                                               {isChecked ? (
                                                 <CheckSquare className="h-4 w-4" />
@@ -1351,22 +1510,27 @@ export default function App() {
                                               )}
                                             </button>
                                           )}
+                                          <ProductThumb
+                                            src={item.product.imageUrl}
+                                            alt={getProductName(item.product, lang)}
+                                            size="xs"
+                                          />
                                           <div className="min-w-0">
-                                            <span className="font-semibold">
-                                              {item.product.emoji} {getProductName(item.product, lang)}
-                                            </span>{' '}
-                                            <span className="font-bold text-slate-600 dark:text-slate-300">
-                                              ×{item.chosenQty}
-                                            </span>
+                                            <div className="truncate font-medium">
+                                              {getProductName(item.product, lang)}{' '}
+                                              <span className="font-bold text-slate-500 tabular-nums">
+                                                x{item.chosenQty}
+                                              </span>
+                                            </div>
                                             {item.autoUpgraded && (
-                                              <div className="mt-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
+                                              <div className="text-[10px] font-semibold text-emerald-700 dark:text-emerald-400">
                                                 {item.autoUpgradeReason === 'same_total_more_qty'
                                                   ? t(lang, 'autoTieBadge', { qty: item.chosenQty })
                                                   : t(lang, 'autoQtyBadge', { qty: item.chosenQty })}
                                               </div>
                                             )}
                                             {item.isRecommendedUpgrade && (
-                                              <div className="mt-0.5 text-[10px] font-bold text-violet-700 dark:text-violet-300">
+                                              <div className="text-[10px] font-semibold text-amber-700 dark:text-amber-400">
                                                 {item.recommendedAltStore
                                                   ? t(lang, 'recAltStoreBadge', {
                                                       store: item.recommendedAltStore,
@@ -1382,14 +1546,14 @@ export default function App() {
                                               </div>
                                             )}
                                             {item.missingCardWarning && (
-                                              <div className="mt-0.5 text-[10px] text-amber-600">
+                                              <div className="text-[10px] text-amber-700 dark:text-amber-400">
                                                 {t(lang, 'missingCardNote', { card: chain.name })}
                                               </div>
                                             )}
                                           </div>
                                         </div>
-                                        <div className="shrink-0 text-right">
-                                          <div className="font-bold">
+                                        <div className="shrink-0 text-right tabular-nums">
+                                          <div className="font-semibold">
                                             {item.offer.priceType === 'approx' ? '~' : ''}
                                             {item.totalPrice.toFixed(2)} {cur}
                                           </div>
@@ -1407,28 +1571,31 @@ export default function App() {
                         </div>
 
                         {activePlan.unavailableProducts.length > 0 && (
-                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
-                            <div className="font-bold">{t(lang, 'unavailableTitle')}</div>
+                          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-200">
+                            <div className="font-semibold">{t(lang, 'unavailableTitle')}</div>
                             <div className="mt-1">
                               {activePlan.unavailableProducts
-                                .map((p) => `${p.emoji} ${getProductName(p, lang)}`)
+                                .map((p) => getProductName(p, lang))
                                 .join(', ')}
                             </div>
                           </div>
                         )}
 
-                        {/* Alternatives comparison table */}
-                        <div className="rounded-xl border border-slate-200 p-2.5 dark:border-slate-800">
-                          <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">
+                        <div className="rounded-xl border border-slate-200 px-3 py-2.5 dark:border-slate-800">
+                          <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
                             {t(lang, 'alternativesTitle')}
                           </div>
-                          <div className="space-y-1 text-[11px]">
+                          <div className="space-y-1 text-[11px] tabular-nums">
                             {optimization.alternatives.map((alt, i) => (
                               <div key={i} className="flex items-center justify-between">
-                                <span className="font-semibold">
+                                <span className="font-medium text-slate-700 dark:text-slate-300">
                                   {alt.label}{' '}
                                   <span className="text-slate-400">
-                                    ({alt.storesCount} {alt.storesCount === 1 ? t(lang, 'stopShort') : t(lang, 'stopsShort')} · {alt.distanceKm.toFixed(1)} {t(lang, 'kmUnit')})
+                                    ({alt.storesCount}{' '}
+                                    {alt.storesCount === 1
+                                      ? t(lang, 'stopShort')
+                                      : t(lang, 'stopsShort')}{' '}
+                                    · {alt.distanceKm.toFixed(1)} {t(lang, 'kmUnit')})
                                   </span>
                                 </span>
                                 <span className="font-bold">
@@ -1439,15 +1606,14 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Open in Google Maps button */}
                         <a
                           href={activePlan.googleMapsUrl}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-slate-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                          className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
                         >
                           <Navigation className="h-4 w-4" />
-                          {t(lang, 'openInGoogleMaps')}
+                          <span>{t(lang, 'openInGoogleMaps')}</span>
                           <ExternalLink className="h-3.5 w-3.5" />
                         </a>
                       </>
@@ -1457,9 +1623,9 @@ export default function App() {
               </div>
 
               {/* Interactive Google Map */}
-              <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2 dark:border-slate-800 dark:bg-slate-900">
+              <div className="space-y-2 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-slate-800 dark:bg-[#131816]">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold uppercase tracking-wide text-slate-600 dark:text-slate-300">
+                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
                     {t(lang, 'routeMapTitle')}
                   </h3>
                   <span className="text-[10px] text-slate-400">{t(lang, 'clickMapHint')}</span>
@@ -1480,7 +1646,7 @@ export default function App() {
                   routeError={
                     realRouteInfo?.key === routeKey ? realRouteInfo?.error || null : null
                   }
-                  height="360px"
+                  height="340px"
                 />
                 <p className="text-[10px] text-slate-400">{t(lang, 'mapAttributionNote')}</p>
               </div>
@@ -1489,7 +1655,6 @@ export default function App() {
         </div>
       </main>
 
-      {/* Modals */}
       {!prefs.onboardingDone && (
         <OnboardingModal
           lang={lang}

@@ -123,18 +123,19 @@ service cloud.firestore {
     }
 
     function isValidCatalogProduct(data) {
-      return hasRequiredFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'emoji', 'updatedAt'])
-        && hasOnlyAllowedFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'brand', 'emoji', 'accent', 'searchKeywords', 'updatedAt'])
+      return hasRequiredFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'updatedAt'])
+        && hasOnlyAllowedFields(['id', 'nameRo', 'nameRu', 'nameEn', 'category', 'unit', 'brand', 'emoji', 'imageUrl', 'accent', 'searchKeywords', 'updatedAt'])
         && isValidProductId(data.id)
         && isNonEmptyString(data.nameRo, 140)
         && isNonEmptyString(data.nameRu, 140)
         && isNonEmptyString(data.nameEn, 140)
         && isKnownCategory(data.category)
         && isNonEmptyString(data.unit, 40)
-        && isNonEmptyString(data.emoji, 16)
         && isValidUpdatedAt(data.updatedAt)
+        && (!('emoji' in data) || isValidString(data.emoji, 16))
+        && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 1024 && (data.imageUrl == '' || data.imageUrl.matches('^https://[^\\s]+$'))))
         && (!('brand' in data) || isValidString(data.brand, 80))
-        && (!('accent' in data) || (data.accent is string && (data.accent == '' || data.accent.matches('^#[0-9A-Fa-f]{6}$'))))
+        && (!('accent' in data) || (data.accent is string && data.accent.size() <= 7 && (data.accent == '' || data.accent.matches('^#[0-9A-Fa-f]{6}$'))))
         && (!('searchKeywords' in data) || isValidString(data.searchKeywords, 300));
     }
 

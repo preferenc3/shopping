@@ -13,11 +13,12 @@
         "unit": { "type": "string", "maxLength": 40 },
         "brand": { "type": "string", "maxLength": 80 },
         "emoji": { "type": "string", "maxLength": 16 },
-        "accent": { "type": "string", "maxLength": 32 },
+        "imageUrl": { "type": "string", "maxLength": 1024, "pattern": "^https://[^\\s]+$" },
+        "accent": { "type": "string", "maxLength": 7 },
         "searchKeywords": { "type": "string", "maxLength": 300 },
         "updatedAt": { "type": "string", "description": "Firestore timestamp or ISO-8601 UTC string", "maxLength": 40 }
       },
-      "required": ["id", "nameRo", "nameRu", "nameEn", "category", "unit", "emoji", "updatedAt"]
+      "required": ["id", "nameRo", "nameRu", "nameEn", "category", "unit", "updatedAt"]
     },
     "CatalogOffer": {
       "title": "Catalog Offer",

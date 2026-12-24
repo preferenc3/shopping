@@ -1,10 +1,13 @@
 import React, { useState } from 'react';
-import { X, Send, LogIn, ExternalLink } from 'lucide-react';
+import { Send, LogIn, ExternalLink } from 'lucide-react';
 import { GoogleAuthProvider, signInWithPopup, type User } from 'firebase/auth';
 import { addDoc, collection, doc, getDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, ensureLocalhostAuthOrigin, handleFirestoreError, OperationType } from '../firebase';
 import { STORE_CHAINS, getChainById } from '../data/chains.js';
 import { getProductName, t } from '../i18n/translations';
+import { ModalDialog } from './ui/ModalDialog';
+import { ProductThumb } from './ui/ProductThumb';
+import { StoreBadge } from './ui/StoreBadge';
 import type { CatalogOffer, CatalogProduct, CityId, Language } from '../types';
 
 interface ProposePriceModalProps {
@@ -95,7 +98,6 @@ export function ProposePriceModal({
         return;
       }
 
-      // Resolve exact live offer ID and currentPrice from Firestore so rules match atomically
       const cityOfferId = `${product.id}__${chainId}__${city}`;
       const allOfferId = `${product.id}__${chainId}__all`;
       let targetOfferId = cityOfferId;
@@ -175,142 +177,139 @@ export function ProposePriceModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 p-4 backdrop-blur-xs">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-slate-700 dark:bg-slate-900">
-        <div className="flex items-start justify-between border-b border-slate-200 px-5 py-4 dark:border-slate-800">
-          <div>
-            <h2 className="text-lg font-bold">{t(lang, 'proposeModalTitle')}</h2>
-            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-              {t(lang, 'proposeModalDesc')}
-            </p>
+    <ModalDialog
+      open
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t(lang, 'proposeModalTitle')}
+      description={t(lang, 'proposeModalDesc')}
+      maxWidthClass="max-w-md"
+    >
+      <form onSubmit={handleSubmit} className="space-y-4">
+        <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/60">
+          <ProductThumb src={product.imageUrl} alt={getProductName(product, lang)} size="md" />
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold">{getProductName(product, lang)}</div>
+            <div className="text-xs text-slate-500">
+              {product.brand ? `${product.brand} · ` : ''}
+              {product.unit}
+            </div>
           </div>
+        </div>
+
+        {error && (
+          <div
+            role="alert"
+            className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+          >
+            {error}
+          </div>
+        )}
+
+        <div>
+          <label className="mb-1.5 flex items-center justify-between text-xs font-semibold text-slate-600 dark:text-slate-300">
+            <span>{t(lang, 'storeLabel')}</span>
+            <StoreBadge chainId={chainId} size="xs" />
+          </label>
+          <select
+            value={chainId}
+            onChange={(e) => handleChainChange(e.target.value)}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+          >
+            {availableChains.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="grid grid-cols-2 gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {t(lang, 'currentPriceLabel')}
+            </label>
+            <div className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600 tabular-nums dark:border-slate-800 dark:bg-slate-800/70 dark:text-slate-300">
+              {currentPrice > 0 ? `${currentPrice.toFixed(2)} ${t(lang, 'currencyShort')}` : '—'}
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+              {t(lang, 'newPriceLabel')}
+            </label>
+            <input
+              type="number"
+              step="0.01"
+              min="0.1"
+              required
+              value={proposedPrice}
+              onChange={(e) => setProposedPrice(e.target.value)}
+              placeholder="8.00"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
+            {t(lang, 'noteLabel')}
+          </label>
+          <input
+            type="text"
+            maxLength={300}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder={t(lang, 'notePlaceholder')}
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+          />
+        </div>
+
+        {!user && (
+          <div className="rounded-xl border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-300">
+            <p className="mb-2">{t(lang, 'signInPrompt')}</p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => void handleSignIn()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 font-semibold text-white hover:bg-emerald-800"
+              >
+                <LogIn className="h-3.5 w-3.5" />
+                {t(lang, 'signInGoogle')}
+              </button>
+              {showBrowserFallback && (
+                <a
+                  href={window.location.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-1.5 font-semibold dark:border-slate-700"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  {t(lang, 'openInBrowserToSignIn')}
+                </a>
+              )}
+            </div>
+          </div>
+        )}
+
+        <div className="flex justify-end gap-2 pt-1">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800"
+            className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-medium transition hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
           >
-            <X className="h-5 w-5" />
+            {t(lang, 'closeLabel')}
+          </button>
+          <button
+            type="submit"
+            disabled={submitting}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:opacity-50 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+          >
+            <Send className="h-4 w-4" />
+            {t(lang, 'submitProposalBtn')}
           </button>
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-4 p-5">
-          <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
-            <span className="text-3xl">{product.emoji}</span>
-            <div>
-              <div className="font-semibold text-sm">{getProductName(product, lang)}</div>
-              <div className="text-xs text-slate-500">{product.unit}</div>
-            </div>
-          </div>
-
-          {error && (
-            <div role="alert" className="rounded-lg border border-rose-300 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
-              {error}
-            </div>
-          )}
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              {t(lang, 'storeLabel')}
-            </label>
-            <select
-              value={chainId}
-              onChange={(e) => handleChainChange(e.target.value)}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-600 dark:bg-slate-800"
-            >
-              {availableChains.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.emoji} {c.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t(lang, 'currentPriceLabel')}
-              </label>
-              <div className="rounded-xl border border-slate-200 bg-slate-100 px-3 py-2 text-sm font-semibold text-slate-600 dark:border-slate-700 dark:bg-slate-800/70 dark:text-slate-300">
-                {currentPrice > 0 ? `${currentPrice.toFixed(2)} ${t(lang, 'currencyShort')}` : '—'}
-              </div>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                {t(lang, 'newPriceLabel')}
-              </label>
-              <input
-                type="number"
-                step="0.01"
-                min="0.1"
-                required
-                value={proposedPrice}
-                onChange={(e) => setProposedPrice(e.target.value)}
-                placeholder="8.00"
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold focus:border-emerald-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-              {t(lang, 'noteLabel')}
-            </label>
-            <input
-              type="text"
-              maxLength={300}
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder={t(lang, 'notePlaceholder')}
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none dark:border-slate-600 dark:bg-slate-800"
-            />
-          </div>
-
-          {!user && (
-            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-xs text-sky-900 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-100">
-              <p className="mb-2">{t(lang, 'signInPrompt')}</p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => void handleSignIn()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 font-semibold text-white hover:bg-sky-700"
-                >
-                  <LogIn className="h-3.5 w-3.5" />
-                  {t(lang, 'signInGoogle')}
-                </button>
-                {showBrowserFallback && (
-                  <a
-                    href={window.location.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 rounded-lg border border-sky-400 px-3 py-1.5 font-semibold text-sky-800 dark:text-sky-200"
-                  >
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    {t(lang, 'openInBrowserToSignIn')}
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-slate-300 px-4 py-2 text-sm font-semibold hover:bg-slate-100 dark:border-slate-600 dark:hover:bg-slate-800"
-            >
-              {t(lang, 'closeLabel')}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
-            >
-              <Send className="h-4 w-4" />
-              {t(lang, 'submitProposalBtn')}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </ModalDialog>
   );
 }

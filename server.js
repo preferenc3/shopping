@@ -7,6 +7,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { STORE_CHAINS } from './src/data/chains.js';
 import { SEED_PRODUCTS, SEED_OFFERS } from './src/data/seedCatalog.js';
+import { searchLiveMoldovaCatalog } from './src/server/moldovaRetailApi.js';
 
 const ADMIN_EMAIL = 'denisperju06@gmail.com';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -45,24 +46,32 @@ async function ensureCatalogSeeded() {
   if (seedPromise) return seedPromise;
   seedPromise = (async () => {
     try {
-      const snap = await adminDb.collection('catalog_products').limit(1).get();
-      if (!snap.empty) return;
+      const sampleDoc = await adminDb.collection('catalog_products').doc('paine_franzela').get();
+      if (sampleDoc.exists && sampleDoc.data()?.imageUrl) return;
 
       const batchSize = 400;
-      const allOps = [
-        ...SEED_PRODUCTS.map((p) => ({ col: 'catalog_products', id: p.id, data: p })),
-        ...SEED_OFFERS.map((o) => ({ col: 'catalog_offers', id: o.id, data: o })),
-      ];
+      const allOps = !sampleDoc.exists
+        ? [
+            ...SEED_PRODUCTS.map((p) => ({ col: 'catalog_products', id: p.id, data: p, merge: true })),
+            ...SEED_OFFERS.map((o) => ({ col: 'catalog_offers', id: o.id, data: o, merge: false })),
+          ]
+        : SEED_PRODUCTS.map((p) => ({
+            col: 'catalog_products',
+            id: p.id,
+            data: { imageUrl: p.imageUrl || '' },
+            merge: true,
+          }));
+
       for (let i = 0; i < allOps.length; i += batchSize) {
         const batch = adminDb.batch();
         for (const item of allOps.slice(i, i + batchSize)) {
-          batch.set(adminDb.collection(item.col).doc(item.id), item.data);
+          batch.set(adminDb.collection(item.col).doc(item.id), item.data, { merge: item.merge });
         }
         await batch.commit();
       }
-      console.log(`Seeded ${SEED_PRODUCTS.length} products and ${SEED_OFFERS.length} offers into ${firebaseConfig.firestoreDatabaseId}.`);
+      console.log(`Synced ${allOps.length} catalog records with original imageUrl into ${firebaseConfig.firestoreDatabaseId}.`);
     } catch (err) {
-      console.error('Firestore seed failed (will serve fallback):', err?.message || err);
+      console.error('Firestore seed/upgrade failed (will serve fallback):', err?.message || err);
     } finally {
       seedPromise = null;
     }
@@ -433,6 +442,21 @@ app.post('/api/routes', (req, res) => {
       ...(travelMode === 'DRIVE' ? { routingPreference: 'TRAFFIC_AWARE' } : {}),
     },
   });
+});
+
+app.get('/api/live-deals', async (req, res) => {
+  const q = typeof req.query?.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < 2 || q.length > 80) {
+    return res.status(400).json({ error: 'q (2-80 chars) required.' });
+  }
+  const city = req.query?.city === 'chisinau' ? 'chisinau' : 'balti';
+  const lang = req.query?.lang === 'ru' ? 'ru' : req.query?.lang === 'en' ? 'en' : 'ro';
+  try {
+    const results = await searchLiveMoldovaCatalog({ query: q, city, lang });
+    return res.json({ query: q, city, results });
+  } catch {
+    return res.status(502).json({ error: 'Live catalog lookup failed.' });
+  }
 });
 
 app.get('/api/maps-config', (_req, res) => {

@@ -7,13 +7,17 @@
     "dev": "vite",
     "build": "vite build",
     "server": "node server.js --port=3001",
-    "start": "node server.js"
+    "start": "node server.js",
+    "sync:photos": "node scripts/syncRealPhotos.mjs"
   },
   "dependencies": {
     "express": "^5.1.0",
     "firebase-admin": "^13.5.0"
   },
   "devDependencies": {
+    "@radix-ui/react-dialog": "^1.1.14",
+    "@radix-ui/react-switch": "^1.2.5",
+    "@radix-ui/react-tabs": "^1.1.12",
     "@tailwindcss/vite": "^4.1.10",
     "@types/react": "^19.1.0",
     "@types/react-dom": "^19.1.0",

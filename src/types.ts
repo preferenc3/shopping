@@ -3,7 +3,7 @@ export type ThemeMode = 'light' | 'dark';
 export type CityId = 'balti' | 'chisinau';
 export type OptimizeMode = 'optimal' | 'nearest' | 'cheapest';
 export type TransportMode = 'car' | 'walk';
-export type BrowseMode = 'universal' | 'store';
+export type BrowseMode = 'universal' | 'store' | 'live';
 
 export interface LatLng {
   lat: number;
@@ -16,7 +16,8 @@ export interface StoreChain {
   category: string;
   cities: CityId[];
   color: string;
-  emoji: string;
+  emoji?: string;
+  logoUrl?: string;
   hasCard: boolean;
   cardNameRo: string;
   cardNameRu: string;
@@ -26,7 +27,7 @@ export interface StoreChain {
 }
 
 export interface OpeningPeriodPoint {
-  day: number; // 0 = Sunday ... 6 = Saturday
+  day: number;
   hour: number;
   minute: number;
 }
@@ -37,7 +38,7 @@ export interface OpeningPeriod {
 }
 
 export interface StoreBranch {
-  id: string; // Google Place ID
+  id: string;
   chainId: string;
   chainName: string;
   name: string;
@@ -57,10 +58,28 @@ export interface CatalogProduct {
   category: string;
   unit: string;
   brand?: string;
-  emoji: string;
+  emoji?: string;
+  imageUrl?: string;
   accent?: string;
   searchKeywords?: string;
   updatedAt: string;
+}
+
+export interface LiveDealItem {
+  id: string;
+  source: string;
+  chainId: string | null;
+  shopTitle: string;
+  title: string;
+  brand: string;
+  unit: string;
+  ean: string;
+  priceMdl: number;
+  oldPriceMdl: number | null;
+  imageUrl: string;
+  imageLargeUrl: string;
+  dealUrl: string;
+  catalogUrl?: string;
 }
 
 export interface CatalogOffer {
