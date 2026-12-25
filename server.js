@@ -7,6 +7,7 @@ import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { STORE_CHAINS } from './src/data/chains.js';
 import { SEED_PRODUCTS, SEED_OFFERS } from './src/data/seedCatalog.js';
+import { OSM_STORES, CITY_CENTERS, OSM_ATTRIBUTION } from './src/data/osmStores.js';
 import { searchLiveMoldovaCatalog } from './src/server/moldovaRetailApi.js';
 
 const ADMIN_EMAIL = 'denisperju06@gmail.com';
@@ -202,166 +203,81 @@ app.post('/api/catalog/invalidate', async (req, res) => {
   return res.json({ ok: true });
 });
 
-// Short-lived in-memory cache per city for live Google Places API (New) results (max 6h << 30-day ToS limit)
-const storesCache = new Map();
-const STORES_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-const cityCenterCache = new Map();
+// In-memory cache for OSM fallback autocomplete place IDs
+const osmPlaceCache = new Map();
+const OSM_UA = 'CosSmartMD/1.0 (https://github.com/preferenc3/shopping)';
 
-async function getCityViewport(cityId) {
-  if (cityCenterCache.has(cityId)) return cityCenterCache.get(cityId);
-  const query = cityId === 'chisinau' ? 'Chișinău, Moldova' : 'Bălți, Moldova';
-  const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
-  u.searchParams.set('address.addressLines', query);
-  const r = await callMapsApi({
-    url: u.toString(),
-    fieldMask: 'results.location,results.viewport',
+function setOsmPlace(id, entry) {
+  if (osmPlaceCache.size > 300) {
+    const oldest = osmPlaceCache.keys().next().value;
+    if (oldest) osmPlaceCache.delete(oldest);
+  }
+  osmPlaceCache.set(id, entry);
+}
+
+async function nominatimSearch(query, limit = 5) {
+  const u = new URL('https://nominatim.openstreetmap.org/search');
+  u.searchParams.set('q', query);
+  u.searchParams.set('countrycodes', 'md');
+  u.searchParams.set('format', 'json');
+  u.searchParams.set('addressdetails', '1');
+  u.searchParams.set('limit', String(limit));
+  const resp = await fetch(u.toString(), {
+    headers: { 'User-Agent': OSM_UA, Accept: 'application/json' },
+    signal: AbortSignal.timeout(7000),
   });
-  if (r.ok && r.data?.results?.[0]?.location) {
-    const loc = r.data.results[0].location;
-    const center = { latitude: loc.latitude, longitude: loc.longitude };
-    cityCenterCache.set(cityId, center);
-    return center;
-  }
-  return null;
+  if (!resp.ok) return [];
+  const data = await resp.json().catch(() => []);
+  return Array.isArray(data) ? data : [];
 }
 
-function haversineMeters(lat1, lng1, lat2, lng2) {
-  const R = 6371000;
-  const toRad = (d) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.sqrt(a));
-}
-
-app.get('/api/stores', async (req, res) => {
+// Serve verified OpenStreetMap store directory instantly with zero Google Places quota usage
+app.get('/api/stores', (req, res) => {
   const city = req.query?.city === 'chisinau' ? 'chisinau' : 'balti';
-  const cached = storesCache.get(city);
-  if (cached && Date.now() < cached.expiresAt) {
-    return res.json(cached.payload);
-  }
-
-  const cityName = city === 'chisinau' ? 'Chișinău' : 'Bălți';
-  const center = await getCityViewport(city);
-  const radius = city === 'chisinau' ? 14000 : 9000;
-  const chains = STORE_CHAINS.filter((c) => c.cities.includes(city));
-  const seenPlaceIds = new Set();
-  const branches = [];
-  let firstError = null;
-  let fatalStop = false;
-
-  // Query chains in small batches of 4; halt immediately on 403/429/400 (no retries)
-  for (let i = 0; i < chains.length && !fatalStop; i += 4) {
-    const batch = chains.slice(i, i + 4);
-    const results = await Promise.all(
-      batch.map(async (chain) => {
-        const body = {
-          textQuery: `${chain.searchQuery} ${cityName} Moldova`,
-          languageCode: 'ro',
-          regionCode: 'MD',
-          pageSize: 6,
-          ...(center ? { locationBias: { circle: { center, radius } } } : {}),
-        };
-        const r = await callMapsApi({
-          url: 'https://places.googleapis.com/v1/places:searchText',
-          fieldMask:
-            'places.id,places.displayName,places.formattedAddress,places.location,places.regularOpeningHours,places.currentOpeningHours',
-          body,
-        });
-        return { chain, r };
-      })
-    );
-
-    for (const { chain, r } of results) {
-      if (!r.ok) {
-        if (!firstError) firstError = r.error;
-        if (r.status === 403 || r.status === 429 || r.status === 400) {
-          fatalStop = true;
-          break;
-        }
-        continue;
-      }
-      const places = r.data?.places ?? [];
-      for (const p of places) {
-        if (!p?.id || !p?.location) continue;
-        if (seenPlaceIds.has(p.id)) continue;
-
-        const displayName = p.displayName?.text || chain.name;
-        const addr = p.formattedAddress || '';
-        const nameLower = displayName.toLowerCase();
-        const addrLower = addr.toLowerCase();
-
-        // Filter out unrelated far-away places from broad text matches
-        if (center) {
-          const dist = haversineMeters(
-            center.latitude,
-            center.longitude,
-            p.location.latitude,
-            p.location.longitude
-          );
-          if (dist > radius * 1.45) continue;
-        }
-
-        // Check basic name relevance so random shops don't hijack a chain
-        const chainTokens = chain.id.replace('_', ' ').split(' ');
-        const matchedToken =
-          chainTokens.some((t) => t.length >= 3 && nameLower.includes(t)) ||
-          nameLower.includes(chain.name.toLowerCase().split(' ')[0]) ||
-          (chain.id === 'casa_curata' && (nameLower.includes('curat') || nameLower.includes('curăț'))) ||
-          (chain.id === 'victoria' && nameLower.includes('victoria')) ||
-          (chain.id === 'nr1' && (nameLower.includes('nr1') || nameLower.includes('nr.1') || nameLower.includes('nr 1') || nameLower.includes('numarul 1'))) ||
-          addrLower.includes(city === 'balti' ? 'bălți' : 'chișinău') ||
-          addrLower.includes(city === 'balti' ? 'balti' : 'chisinau');
-
-        if (!matchedToken) continue;
-
-        seenPlaceIds.add(p.id);
-        branches.push({
-          id: p.id,
-          chainId: chain.id,
-          chainName: chain.name,
-          name: displayName,
-          address: addr,
-          position: { lat: p.location.latitude, lng: p.location.longitude },
-          openNow: p.currentOpeningHours?.openNow ?? p.regularOpeningHours?.openNow,
-          weekdayDescriptions:
-            p.regularOpeningHours?.weekdayDescriptions ??
-            p.currentOpeningHours?.weekdayDescriptions ??
-            [],
-          periods: p.regularOpeningHours?.periods ?? [],
-          city,
-        });
-      }
-    }
-  }
-
-  const payload = {
+  return res.json({
     city,
-    center: center ? { lat: center.latitude, lng: center.longitude } : null,
-    stores: branches,
-    warning: firstError,
+    center: CITY_CENTERS[city],
+    stores: OSM_STORES[city] || [],
+    warning: null,
+    source: 'openstreetmap',
+    attribution: OSM_ATTRIBUTION,
     fetchedAt: new Date().toISOString(),
-  };
-
-  if (branches.length > 0 && !fatalStop) {
-    storesCache.set(city, { payload, expiresAt: Date.now() + STORES_CACHE_TTL_MS });
-  }
-  return res.status(branches.length === 0 && firstError ? 502 : 200).json(payload);
+  });
 });
 
-app.get('/api/geocode', (req, res) => {
+app.get('/api/geocode', async (req, res) => {
   const address = typeof req.query?.address === 'string' ? req.query.address.trim() : '';
   if (!address || address.length > 300) {
     return res.status(400).json({ error: 'address (1-300 chars) required.' });
   }
   const u = new URL('https://geocode.googleapis.com/v4/geocode/address');
   u.searchParams.set('address.addressLines', address);
-  return forwardMaps(res, {
+  const r = await callMapsApi({
     url: u.toString(),
     fieldMask: 'results.placeId,results.formattedAddress,results.location,results.viewport',
   });
+  if (r.ok) return res.status(200).json(r.data);
+
+  if (r.status === 429 || r.status === 403) {
+    try {
+      const hits = await nominatimSearch(address, 3);
+      const results = hits
+        .map((h) => {
+          const lat = Number(h.lat);
+          const lng = Number(h.lon);
+          if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+          return {
+            formattedAddress: String(h.display_name || address),
+            location: { latitude: lat, longitude: lng },
+          };
+        })
+        .filter(Boolean);
+      if (results.length > 0) return res.status(200).json({ results, source: 'openstreetmap' });
+    } catch {
+      // Fall through to original error
+    }
+  }
+  return res.status(r.status).json({ error: r.error });
 });
 
 app.post('/api/places/search', (req, res) => {
@@ -384,7 +300,7 @@ app.post('/api/places/search', (req, res) => {
   });
 });
 
-app.post('/api/places/autocomplete', (req, res) => {
+app.post('/api/places/autocomplete', async (req, res) => {
   const input = typeof req.body?.input === 'string' ? req.body.input.trim() : '';
   if (input.length < 2 || input.length > 200) {
     return res.status(400).json({ error: 'input (2-200 chars) required.' });
@@ -393,7 +309,7 @@ app.post('/api/places/autocomplete', (req, res) => {
     typeof req.body?.sessionToken === 'string' && req.body.sessionToken.length <= 128
       ? req.body.sessionToken
       : undefined;
-  return forwardMaps(res, {
+  const r = await callMapsApi({
     url: 'https://places.googleapis.com/v1/places:autocomplete',
     fieldMask: 'suggestions.placePrediction.placeId,suggestions.placePrediction.text.text',
     body: {
@@ -403,12 +319,46 @@ app.post('/api/places/autocomplete', (req, res) => {
       ...(sessionToken ? { sessionToken } : {}),
     },
   });
+  if (r.ok) return res.status(200).json(r.data);
+
+  if (r.status === 429 || r.status === 403) {
+    try {
+      const hits = await nominatimSearch(input, 5);
+      const suggestions = [];
+      for (const h of hits) {
+        const lat = Number(h.lat);
+        const lng = Number(h.lon);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng)) continue;
+        const id = `osm_${String(h.osm_type || 'n')[0]}${String(h.osm_id || Math.round(lat * 1e5))}`.replace(/[^A-Za-z0-9_-]/g, '');
+        const text = String(h.display_name || input);
+        setOsmPlace(id, {
+          id,
+          formattedAddress: text,
+          location: { latitude: lat, longitude: lng },
+        });
+        suggestions.push({
+          placePrediction: {
+            placeId: id,
+            text: { text },
+          },
+        });
+      }
+      return res.status(200).json({ suggestions, source: 'openstreetmap' });
+    } catch {
+      // Fall through to original error
+    }
+  }
+  return res.status(r.status).json({ error: r.error });
 });
 
 app.get('/api/places/:placeId', (req, res) => {
   const placeId = String(req.params.placeId).replace(/^places\//, '');
   if (!PLACE_ID_RE.test(placeId)) {
     return res.status(400).json({ error: 'Invalid placeId.' });
+  }
+  const osmHit = osmPlaceCache.get(placeId);
+  if (osmHit) {
+    return res.status(200).json(osmHit);
   }
   const u = new URL(`https://places.googleapis.com/v1/places/${encodeURIComponent(placeId)}`);
   if (typeof req.query.sessionToken === 'string' && req.query.sessionToken.length <= 128) {
