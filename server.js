@@ -485,10 +485,180 @@ app.get('/api/maps-config', (_req, res) => {
   });
 });
 
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'img1.zakaz.md',
+  'img2.zakaz.md',
+  'img3.zakaz.md',
+  'jysk.md',
+  'bucuria.md',
+  'i.simpalsmedia.com',
+  'cdn.mooldo.com',
+  'images.openfoodfacts.org',
+  'images.openfoodfacts.net',
+]);
+
+const IMG_CACHE_MAX_ENTRIES = 450;
+const IMG_CACHE_MAX_BYTES = 25 * 1024 * 1024;
+const IMG_CACHE_TTL_MS = 12 * 60 * 60 * 1000;
+const IMG_MAX_SINGLE_BYTES = 4 * 1024 * 1024;
+const IMG_USER_AGENT =
+  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+
+const imageCache = new Map();
+let imageCacheBytes = 0;
+const inflightImages = new Map();
+
+function parseAllowedImageUrl(raw) {
+  if (typeof raw !== 'string' || !raw || raw.length > 1024) return null;
+  let parsed;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'https:') return null;
+  if (parsed.username || parsed.password || parsed.port) return null;
+  if (!ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())) return null;
+  return parsed.toString();
+}
+
+function getCachedImage(url) {
+  const hit = imageCache.get(url);
+  if (!hit) return null;
+  if (Date.now() >= hit.expiresAt) {
+    imageCache.delete(url);
+    imageCacheBytes = Math.max(0, imageCacheBytes - hit.buffer.length);
+    return null;
+  }
+  // Refresh LRU position
+  imageCache.delete(url);
+  imageCache.set(url, hit);
+  return hit;
+}
+
+function setCachedImage(url, contentType, buffer) {
+  if (!buffer || buffer.length === 0 || buffer.length > IMG_MAX_SINGLE_BYTES) return;
+  while (
+    (imageCache.size >= IMG_CACHE_MAX_ENTRIES || imageCacheBytes + buffer.length > IMG_CACHE_MAX_BYTES) &&
+    imageCache.size > 0
+  ) {
+    const oldestKey = imageCache.keys().next().value;
+    if (!oldestKey) break;
+    const oldVal = imageCache.get(oldestKey);
+    imageCache.delete(oldestKey);
+    if (oldVal) imageCacheBytes = Math.max(0, imageCacheBytes - oldVal.buffer.length);
+  }
+  imageCache.set(url, { contentType, buffer, expiresAt: Date.now() + IMG_CACHE_TTL_MS });
+  imageCacheBytes += buffer.length;
+}
+
+async function fetchAllowedImage(startUrl) {
+  let currentUrl = startUrl;
+  for (let hop = 0; hop <= 2; hop++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    let resp;
+    try {
+      resp = await fetch(currentUrl, {
+        method: 'GET',
+        redirect: 'manual',
+        signal: ctrl.signal,
+        headers: {
+          'User-Agent': IMG_USER_AGENT,
+          Accept: 'image/jpeg,image/png,image/webp,image/*,*/*;q=0.8',
+        },
+      });
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (resp.status >= 300 && resp.status < 400) {
+      const loc = resp.headers.get('location');
+      if (!loc || hop === 2) return null;
+      let nextUrl;
+      try {
+        nextUrl = new URL(loc, currentUrl).toString();
+      } catch {
+        return null;
+      }
+      const validatedNext = parseAllowedImageUrl(nextUrl);
+      if (!validatedNext) return null;
+      currentUrl = validatedNext;
+      continue;
+    }
+
+    if (resp.status !== 200) return null;
+    const rawCt = (resp.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+    if (!rawCt.startsWith('image/')) return null;
+
+    const declaredLen = Number(resp.headers.get('content-length') || '0');
+    if (declaredLen > IMG_MAX_SINGLE_BYTES) return null;
+
+    const ab = await resp.arrayBuffer();
+    if (ab.byteLength === 0 || ab.byteLength > IMG_MAX_SINGLE_BYTES) return null;
+    return { contentType: rawCt, buffer: Buffer.from(ab) };
+  }
+  return null;
+}
+
+app.get('/api/img', async (req, res) => {
+  const safeUrl = parseAllowedImageUrl(req.query?.u);
+  if (!safeUrl) {
+    return res.status(400).json({ error: 'Invalid or disallowed image URL.' });
+  }
+
+  const cached = getCachedImage(safeUrl);
+  if (cached) {
+    res.setHeader('Content-Type', cached.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(cached.buffer);
+  }
+
+  let pending = inflightImages.get(safeUrl);
+  if (!pending) {
+    pending = fetchAllowedImage(safeUrl)
+      .then((result) => {
+        if (result) setCachedImage(safeUrl, result.contentType, result.buffer);
+        return result;
+      })
+      .finally(() => {
+        inflightImages.delete(safeUrl);
+      });
+    inflightImages.set(safeUrl, pending);
+  }
+
+  try {
+    const result = await pending;
+    if (!result) return res.status(404).end();
+    res.setHeader('Content-Type', result.contentType);
+    res.setHeader('Cache-Control', 'public, max-age=86400, s-maxage=86400');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return res.status(200).send(result.buffer);
+  } catch {
+    return res.status(502).end();
+  }
+});
+
 const distDir = path.join(__dirname, 'dist');
-app.use(express.static(distDir));
+app.use(
+  express.static(distDir, {
+    setHeaders(res, filePath) {
+      if (filePath.endsWith('index.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      }
+    },
+  })
+);
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  res.setHeader('Cache-Control', 'no-cache');
   return res.sendFile(path.join(distDir, 'index.html'), (err) => err && next());
 });
 
