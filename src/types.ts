@@ -16,7 +16,6 @@ export interface StoreChain {
   category: string;
   cities: CityId[];
   color: string;
-  emoji?: string;
   logoUrl?: string;
   hasCard: boolean;
   cardNameRo: string;
@@ -58,7 +57,6 @@ export interface CatalogProduct {
   category: string;
   unit: string;
   brand?: string;
-  emoji?: string;
   imageUrl?: string;
   accent?: string;
   searchKeywords?: string;

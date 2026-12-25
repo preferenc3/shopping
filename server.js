@@ -46,21 +46,37 @@ async function ensureCatalogSeeded() {
   if (seedPromise) return seedPromise;
   seedPromise = (async () => {
     try {
-      const sampleDoc = await adminDb.collection('catalog_products').doc('paine_franzela').get();
-      if (sampleDoc.exists && sampleDoc.data()?.imageUrl) return;
+      const targetVersionAt = SEED_PRODUCTS[0]?.updatedAt || '';
+      const lastSeedId = SEED_PRODUCTS[SEED_PRODUCTS.length - 1]?.id || '';
+      const [sampleDoc, lastDoc] = await Promise.all([
+        adminDb.collection('catalog_products').doc('paine_franzela').get(),
+        lastSeedId ? adminDb.collection('catalog_products').doc(lastSeedId).get() : Promise.resolve(null),
+      ]);
+
+      const upToDate =
+        sampleDoc.exists &&
+        sampleDoc.data()?.imageUrl &&
+        sampleDoc.data()?.updatedAt === targetVersionAt &&
+        (!('emoji' in (sampleDoc.data() || {}))) &&
+        (!lastDoc || lastDoc.exists);
+      if (upToDate) return;
+
+      const existingOffersSnap = await adminDb.collection('catalog_offers').get();
+      const protectedOfferIds = new Set();
+      for (const d of existingOffersSnap.docs) {
+        const src = String(d.data()?.source || '');
+        if (src === 'Admin manual' || src === 'Propus utilizator (aprobat)') {
+          protectedOfferIds.add(d.id);
+        }
+      }
 
       const batchSize = 400;
-      const allOps = !sampleDoc.exists
-        ? [
-            ...SEED_PRODUCTS.map((p) => ({ col: 'catalog_products', id: p.id, data: p, merge: true })),
-            ...SEED_OFFERS.map((o) => ({ col: 'catalog_offers', id: o.id, data: o, merge: false })),
-          ]
-        : SEED_PRODUCTS.map((p) => ({
-            col: 'catalog_products',
-            id: p.id,
-            data: { imageUrl: p.imageUrl || '' },
-            merge: true,
-          }));
+      const allOps = [
+        ...SEED_PRODUCTS.map((p) => ({ col: 'catalog_products', id: p.id, data: p, merge: false })),
+        ...SEED_OFFERS
+          .filter((o) => !protectedOfferIds.has(o.id))
+          .map((o) => ({ col: 'catalog_offers', id: o.id, data: o, merge: false })),
+      ];
 
       for (let i = 0; i < allOps.length; i += batchSize) {
         const batch = adminDb.batch();
@@ -69,7 +85,10 @@ async function ensureCatalogSeeded() {
         }
         await batch.commit();
       }
-      console.log(`Synced ${allOps.length} catalog records with original imageUrl into ${firebaseConfig.firestoreDatabaseId}.`);
+      catalogCache = { data: null, expiresAt: 0 };
+      console.log(
+        `Synced v2 catalog (${SEED_PRODUCTS.length} products, ${allOps.length - SEED_PRODUCTS.length} offers; preserved ${protectedOfferIds.size} admin offers) into ${firebaseConfig.firestoreDatabaseId}.`
+      );
     } catch (err) {
       console.error('Firestore seed/upgrade failed (will serve fallback):', err?.message || err);
     } finally {

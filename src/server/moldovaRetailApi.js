@@ -213,44 +213,134 @@ export async function searchMooldoDeals(query, lang = 'ro') {
   }
 }
 
-export async function getBucuriaCatalog() {
-  const cacheKey = 'bucuria:catalog';
+export const JYSK_CATEGORIES = [
+  'perne-din-spum-cu-memorie-53',
+  'prosoape-98',
+  'cutie-depozitare-169',
+  'lenjerii-de-pat-30',
+  'becuri-i-baterii-226',
+  'zilnic-pre-mic-407',
+];
+
+function safeEncodeUrl(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  try {
+    return encodeURI(decodeURI(s));
+  } catch {
+    return encodeURI(s);
+  }
+}
+
+export async function fetchZakazCategoryProducts(storeId, categoryId, page = 1, perPage = 40, lang = 'ro') {
+  const cacheKey = `zakazcat:${storeId}:${categoryId}:${page}:${perPage}:${lang}`;
+  const hit = getCached(cacheKey);
+  if (hit) return hit;
+
+  const chainId = String(storeId).startsWith('484266') ? 'bonus' : 'metro';
+  const sourceName = chainId === 'bonus' ? 'Bonus' : 'METRO';
+
+  try {
+    const url = `https://stores-api.zakaz.md/stores/${encodeURIComponent(storeId)}/categories/${encodeURIComponent(categoryId)}/products/?page=${page}&per_page=${perPage}`;
+    const resp = await fetchWithTimeout(
+      url,
+      {
+        headers: {
+          Accept: 'application/json',
+          'Accept-Language': lang === 'ru' ? 'ru' : 'ro',
+        },
+      },
+      12000
+    );
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => null);
+    const items = Array.isArray(data?.results) ? data.results : [];
+    const normalized = items
+      .filter((p) => p?.title && (p?.img?.s350x350 || p?.img?.s200x200))
+      .map((p) => {
+        const priceMdl = Number.isFinite(p.price) ? Math.round(p.price) / 100 : 0;
+        const oldPriceRaw = p.discount?.old_price;
+        const oldPriceMdl =
+          Number.isFinite(oldPriceRaw) && oldPriceRaw > p.price ? Math.round(oldPriceRaw) / 100 : null;
+        const unitLabel = p.volume
+          ? `${p.volume >= 1000 ? `${+(p.volume / 1000).toFixed(2)} L` : `${p.volume} ml`}`
+          : p.weight
+            ? `${p.weight >= 1000 ? `${+(p.weight / 1000).toFixed(2)} kg` : `${p.weight} g`}`
+            : p.unit === 'kg'
+              ? '1 kg'
+              : '1 buc';
+        return {
+          id: `zakaz_${storeId}_${p.ean || Math.random().toString(36).slice(2, 8)}`,
+          source: 'zakaz',
+          chainId,
+          shopTitle: sourceName,
+          title: String(p.title).trim(),
+          brand: p.producer?.trademark || '',
+          unit: unitLabel,
+          ean: String(p.ean || '').trim(),
+          priceMdl,
+          oldPriceMdl,
+          imageUrl: safeEncodeUrl(p.img?.s350x350 || p.img?.s200x200 || ''),
+          imageLargeUrl: safeEncodeUrl(p.img?.s1350x1350 || p.img?.s350x350 || ''),
+          dealUrl: p.web_url || '',
+        };
+      });
+    setCached(cacheKey, normalized, 6 * 60 * 60 * 1000);
+    return normalized;
+  } catch {
+    return [];
+  }
+}
+
+export async function getBucuriaCatalog(maxPages = 5) {
+  const pages = Math.max(1, Math.min(10, Number(maxPages) || 1));
+  const cacheKey = `bucuria:catalog:${pages}`;
   const hit = getCached(cacheKey);
   if (hit) return hit;
 
   try {
-    const resp = await fetchWithTimeout('https://bucuria.md/catalog', {
-      headers: { Accept: 'text/html' },
-    });
-    if (!resp.ok) return [];
-    const html = await resp.text();
-    const cards = html.split('class="card-product"').slice(1);
     const products = [];
     const seen = new Set();
+    const pageNumbers = Array.from({ length: pages }, (_, i) => i + 1);
+    const htmlList = await Promise.all(
+      pageNumbers.map(async (page) => {
+        const url = page === 1 ? 'https://bucuria.md/catalog' : `https://bucuria.md/catalog?page=${page}`;
+        try {
+          const resp = await fetchWithTimeout(url, { headers: { Accept: 'text/html' } }, 10000);
+          return resp.ok ? await resp.text() : '';
+        } catch {
+          return '';
+        }
+      })
+    );
 
-    for (const card of cards) {
-      const linkMatch = card.match(/href="(\/product\/[^"]+)"/);
-      const imgMatch = card.match(/<img[^>]+src="(\/photos\/[^"]+)"/);
-      const titleMatch = card.match(/class="product-title[^"]*"[^>]*>([^<]+)</);
-      if (!imgMatch || !titleMatch) continue;
-      const imageUrl = `https://bucuria.md${imgMatch[1]}`;
-      if (seen.has(imageUrl)) continue;
-      seen.add(imageUrl);
-      products.push({
-        id: `bucuria_${(linkMatch?.[1] || titleMatch[1]).replace(/[^a-zA-Z0-9_-]/g, '').slice(-24)}`,
-        source: 'bucuria',
-        chainId: 'bucuria',
-        shopTitle: 'Bucuria',
-        title: decodeHtmlEntities(titleMatch[1]),
-        brand: 'Bucuria',
-        unit: '',
-        ean: '',
-        priceMdl: 0,
-        oldPriceMdl: null,
-        imageUrl,
-        imageLargeUrl: imageUrl,
-        dealUrl: linkMatch ? `https://bucuria.md${linkMatch[1]}` : 'https://bucuria.md/catalog',
-      });
+    for (const html of htmlList) {
+      if (!html) continue;
+      const cards = html.split('class="card-product"').slice(1);
+      for (const card of cards) {
+        const linkMatch = card.match(/href="(\/product\/[^"]+)"/);
+        const imgMatch = card.match(/<img[^>]+src="(\/photos\/[^"]+)"/);
+        const titleMatch = card.match(/class="product-title[^"]*"[^>]*>([^<]+)</);
+        if (!imgMatch || !titleMatch) continue;
+        const imageUrl = safeEncodeUrl(`https://bucuria.md${imgMatch[1]}`);
+        if (!imageUrl.startsWith('https://') || seen.has(imageUrl)) continue;
+        seen.add(imageUrl);
+        products.push({
+          id: `bucuria_${(linkMatch?.[1] || titleMatch[1]).replace(/[^a-zA-Z0-9_-]/g, '').slice(-24)}`,
+          source: 'bucuria',
+          chainId: 'bucuria',
+          shopTitle: 'Bucuria',
+          title: decodeHtmlEntities(titleMatch[1]),
+          brand: 'Bucuria',
+          unit: '',
+          ean: '',
+          priceMdl: 0,
+          oldPriceMdl: null,
+          imageUrl,
+          imageLargeUrl: imageUrl,
+          dealUrl: linkMatch ? safeEncodeUrl(`https://bucuria.md${linkMatch[1]}`) : 'https://bucuria.md/catalog',
+        });
+      }
     }
 
     setCached(cacheKey, products, 6 * 60 * 60 * 1000);
@@ -261,64 +351,112 @@ export async function getBucuriaCatalog() {
 }
 
 export async function searchBucuriaCatalog(query) {
-  const items = await getBucuriaCatalog();
+  const items = await getBucuriaCatalog(5);
   const q = String(query || '').trim().toLowerCase();
   if (!q) return items;
-  return items.filter((p) => p.title.toLowerCase().includes(q));
+  const tokens = q.split(/\s+/).filter(Boolean);
+  return items.filter((p) => {
+    const t = p.title.toLowerCase();
+    return tokens.every((tok) => t.includes(tok));
+  });
 }
 
-export async function searchJyskMoldova(query) {
-  const q = String(query || '').trim();
-  if (!q) return [];
-  const cacheKey = `jysk:${q.toLowerCase()}`;
+export function parseJyskHtml(html) {
+  if (!html) return [];
+  const blocks = html.split('data-ga4-id="').slice(1);
+  const out = [];
+  const seen = new Set();
+
+  for (const block of blocks) {
+    const ga4Id = block.match(/^([^"]+)"/)?.[1]?.trim() || '';
+    const rawName = block.match(/data-ga4-name="([^"]+)"/)?.[1] || '';
+    const rawCat = block.match(/data-ga4-category="([^"]+)"/)?.[1] || '';
+    const rawPrice = block.match(/data-ga4-price="([^"]+)"/)?.[1] || '';
+    const dealUrl = block.match(/itemprop="url"\s+href="([^"]+)"/)?.[1] || '';
+    const imgMatch =
+      block.match(/itemprop="image"\s+(?:data-src|src)="([^"]+)"/) ||
+      block.match(/<img[^>]+(?:data-src|src)="((?:https?:\/\/jysk\.md)?\/frontend\/web\/uploads\/product\/[^"]+)"/i);
+
+    let imgUrl = imgMatch?.[1] || '';
+    if (imgUrl.startsWith('/')) imgUrl = `https://jysk.md${imgUrl}`;
+    imgUrl = safeEncodeUrl(imgUrl);
+
+    const title = decodeHtmlEntities(rawName);
+    const category = decodeHtmlEntities(rawCat);
+    const priceMdl = Number(String(rawPrice).replace(/\s+/g, '').replace(',', '.'));
+    const key = ga4Id || imgUrl;
+    if (!title || !imgUrl.startsWith('https://') || seen.has(key)) continue;
+    seen.add(key);
+
+    out.push({
+      id: `jysk_${(ga4Id || imgUrl.replace(/[^a-zA-Z0-9]/g, '').slice(-16)).replace(/[^a-zA-Z0-9_-]/g, '')}`,
+      ga4Id,
+      source: 'jysk',
+      chainId: 'jysk',
+      shopTitle: 'JYSK',
+      title,
+      category,
+      brand: 'JYSK',
+      unit: '1 buc',
+      ean: ga4Id,
+      priceMdl: Number.isFinite(priceMdl) && priceMdl > 0 ? priceMdl : 0,
+      oldPriceMdl: null,
+      imageUrl: imgUrl,
+      imageLargeUrl: imgUrl,
+      dealUrl: dealUrl ? safeEncodeUrl(dealUrl.startsWith('/') ? `https://jysk.md${dealUrl}` : dealUrl) : 'https://jysk.md/ro/',
+    });
+  }
+  return out;
+}
+
+export async function fetchJyskCategory(slug, lang = 'ro') {
+  const safeLang = lang === 'ru' ? 'ru' : 'ro';
+  const cacheKey = `jysk:cat:${safeLang}:${slug}`;
   const hit = getCached(cacheKey);
   if (hit) return hit;
 
   try {
-    const url = `https://jysk.md/ro/search.html?terms=${encodeURIComponent(q)}`;
-    const resp = await fetchWithTimeout(url, {
-      headers: { Accept: 'text/html' },
-    });
+    const url = `https://jysk.md/${safeLang}/category/${encodeURIComponent(slug)}`;
+    const resp = await fetchWithTimeout(url, { headers: { Accept: 'text/html' } }, 12000);
     if (!resp.ok) return [];
     const html = await resp.text();
-    const out = [];
+    const parsed = parseJyskHtml(html);
+    setCached(cacheKey, parsed, 6 * 60 * 60 * 1000);
+    return parsed;
+  } catch {
+    return [];
+  }
+}
+
+export async function searchJyskMoldova(query, lang = 'ro') {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const safeLang = lang === 'ru' ? 'ru' : 'ro';
+  const cacheKey = `jysk:search:${safeLang}:${q}`;
+  const hit = getCached(cacheKey);
+  if (hit) return hit;
+
+  try {
+    const lists = await Promise.all(JYSK_CATEGORIES.map((slug) => fetchJyskCategory(slug, safeLang)));
     const seen = new Set();
+    const tokens = q.split(/\s+/).filter(Boolean);
+    const out = [];
 
-    // Parse product blocks containing /frontend/web/uploads/product/
-    const re = /<img[^>]+(?:data-src|src)="((?:https?:\/\/jysk\.md)?\/frontend\/web\/uploads\/product\/[^"]+\.(?:jpg|jpeg|webp|png))"[^>]*alt="([^"]*)"/gi;
-    let m;
-    while ((m = re.exec(html)) !== null && out.length < 20) {
-      let imgUrl = m[1];
-      if (imgUrl.startsWith('/')) imgUrl = `https://jysk.md${imgUrl}`;
-      imgUrl = encodeURI(decodeURI(imgUrl));
-      const title = decodeHtmlEntities(m[2]);
-      if (!title || seen.has(imgUrl)) continue;
-      seen.add(imgUrl);
-
-      const snippet = html.slice(m.index, m.index + 900);
-      const priceMatch = snippet.match(/(\d[\d\s]{0,6}(?:[.,]\d{1,2})?)\s*MDL/i);
-      const priceMdl = priceMatch
-        ? Number(priceMatch[1].replace(/\s+/g, '').replace(',', '.'))
-        : 0;
-      out.push({
-        id: `jysk_${imgUrl.replace(/[^a-zA-Z0-9]/g, '').slice(-20)}`,
-        source: 'jysk',
-        chainId: 'jysk',
-        shopTitle: 'JYSK',
-        title,
-        brand: 'JYSK',
-        unit: '',
-        ean: '',
-        priceMdl: Number.isFinite(priceMdl) ? priceMdl : 0,
-        oldPriceMdl: null,
-        imageUrl: imgUrl,
-        imageLargeUrl: imgUrl,
-        dealUrl: url,
-      });
+    for (const list of lists) {
+      for (const item of list) {
+        const key = item.ga4Id || item.imageUrl;
+        if (seen.has(key)) continue;
+        const hay = `${item.title} ${item.category || ''}`.toLowerCase();
+        if (tokens.every((tok) => hay.includes(tok))) {
+          seen.add(key);
+          out.push(item);
+        }
+      }
     }
 
-    setCached(cacheKey, out);
-    return out;
+    const sliced = out.slice(0, 24);
+    setCached(cacheKey, sliced);
+    return sliced;
   } catch {
     return [];
   }
@@ -344,7 +482,9 @@ export async function searchMaximumMoldova(query) {
     const re = /<img[^>]+(?:data-src|src)="(https:\/\/i\.simpalsmedia\.com\/thumbor\/[^"]+\.(?:jpg|jpeg|webp|png))"[^>]*alt="([^"]*)"/gi;
     let m;
     while ((m = re.exec(html)) !== null && out.length < 20) {
-      let imgUrl = m[1].replace('/thumbor/239x0/', '/thumbor/500x0/').replace('/thumbor/250x0/', '/thumbor/500x0/');
+      let imgUrl = safeEncodeUrl(
+        m[1].replace('/thumbor/239x0/', '/thumbor/500x0/').replace('/thumbor/250x0/', '/thumbor/500x0/')
+      );
       const title = decodeHtmlEntities(m[2]);
       if (!title || seen.has(imgUrl)) continue;
       seen.add(imgUrl);
@@ -361,7 +501,7 @@ export async function searchMaximumMoldova(query) {
         shopTitle: 'Maximum',
         title,
         brand: '',
-        unit: '',
+        unit: '1 buc',
         ean: '',
         priceMdl: Number.isFinite(priceMdl) ? priceMdl : 0,
         oldPriceMdl: null,
@@ -378,19 +518,61 @@ export async function searchMaximumMoldova(query) {
   }
 }
 
+export async function searchOpenFoodFactsPhoto(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const cacheKey = `off:${q.toLowerCase()}`;
+  const hit = getCached(cacheKey);
+  if (hit) return hit;
+
+  try {
+    const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=6`;
+    const resp = await fetchWithTimeout(url, { headers: { Accept: 'application/json' } }, 9000);
+    if (!resp.ok) return [];
+    const data = await resp.json().catch(() => null);
+    const items = Array.isArray(data?.products) ? data.products : [];
+    const out = items
+      .map((p) => {
+        const img = safeEncodeUrl(p.image_front_url || p.image_url || '');
+        if (!img.startsWith('https://')) return null;
+        return {
+          title: String(p.product_name || p.product_name_en || '').trim(),
+          brand: String(p.brands || '').trim(),
+          imageUrl: img,
+          source: 'openfoodfacts',
+        };
+      })
+      .filter(Boolean);
+    setCached(cacheKey, out, 6 * 60 * 60 * 1000);
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = 'ro' }) {
   const q = String(query || '').trim();
   if (q.length < 2) return [];
   const safeCity = city === 'chisinau' ? 'chisinau' : 'balti';
   const zakazStores = ZAKAZ_STORES[safeCity];
 
-  const [metroRes, bonusRes, mooldoRes] = await Promise.all([
+  const settled = await Promise.allSettled([
     searchZakazStore(zakazStores[0].id, q, lang),
     searchZakazStore(zakazStores[1].id, q, lang),
     searchMooldoDeals(q, lang),
+    searchJyskMoldova(q, lang),
+    searchBucuriaCatalog(q),
+    searchMaximumMoldova(q),
   ]);
 
-  // Interleave real studio results from METRO/Bonus with live flyer deals from Mooldo
+  const metroRes = settled[0].status === 'fulfilled' ? settled[0].value : [];
+  const bonusRes = settled[1].status === 'fulfilled' ? settled[1].value : [];
+  const mooldoRes = settled[2].status === 'fulfilled' ? settled[2].value : { products: [] };
+  const jyskRes = settled[3].status === 'fulfilled' ? settled[3].value : [];
+  const bucuriaRes = settled[4].status === 'fulfilled' ? settled[4].value : [];
+  const maximumRes = settled[5].status === 'fulfilled' ? settled[5].value : [];
+
+  // Interleave real studio results from METRO/Bonus/JYSK/Bucuria/Maximum with live flyer deals from Mooldo
   const combined = [];
   const seenUrls = new Set();
   const pushUnique = (item) => {
@@ -399,12 +581,23 @@ export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = '
     combined.push(item);
   };
 
-  for (let i = 0; i < Math.max(mooldoRes.products.length, metroRes.length, bonusRes.length); i++) {
+  const maxLen = Math.max(
+    mooldoRes.products.length,
+    metroRes.length,
+    bonusRes.length,
+    jyskRes.length,
+    bucuriaRes.length,
+    maximumRes.length
+  );
+  for (let i = 0; i < maxLen; i++) {
     if (mooldoRes.products[i]) pushUnique(mooldoRes.products[i]);
+    if (jyskRes[i]) pushUnique(jyskRes[i]);
+    if (bucuriaRes[i]) pushUnique(bucuriaRes[i]);
     if (metroRes[i]) pushUnique(metroRes[i]);
     if (bonusRes[i]) pushUnique(bonusRes[i]);
-    if (combined.length >= 24) break;
+    if (maximumRes[i]) pushUnique(maximumRes[i]);
+    if (combined.length >= 30) break;
   }
 
-  return combined.slice(0, 24);
+  return combined.slice(0, 30);
 }

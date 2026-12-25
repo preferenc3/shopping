@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
 
 interface ProductThumbProps {
@@ -10,6 +10,9 @@ interface ProductThumbProps {
 
 export function ProductThumb({ src, alt, size = 'card', className = '' }: ProductThumbProps) {
   const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
   const valid = Boolean(src && src.startsWith('https://')) && !failed;
 
   if (size === 'card') {

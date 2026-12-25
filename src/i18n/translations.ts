@@ -158,6 +158,10 @@ export const TRANSLATIONS = {
     mapAttributionNote: 'Locațiile magazinelor, programul și rutele rutiere sunt preluate live.',
     openDealLink: 'Vezi oferta',
     importPhotoHint: 'Fotografie preluată automat din cataloagele publice.',
+    productsCount: 'produse',
+    showingOf: 'Afișate {shown} din {total} produse',
+    showMoreProducts: 'Arată mai multe produse (+{count})',
+    showAllProducts: 'Arată toate',
   },
   ru: {
     appName: 'CoșSmart',
@@ -316,6 +320,10 @@ export const TRANSLATIONS = {
     mapAttributionNote: 'Адреса, расписание и маршруты загружаются в реальном времени.',
     openDealLink: 'Открыть акцию',
     importPhotoHint: 'Фото найдено автоматически в каталогах.',
+    productsCount: 'товаров',
+    showingOf: 'Показано {shown} из {total} товаров',
+    showMoreProducts: 'Показать ещё товары (+{count})',
+    showAllProducts: 'Показать все',
   },
   en: {
     appName: 'CoșSmart',
@@ -474,6 +482,10 @@ export const TRANSLATIONS = {
     mapAttributionNote: 'Store locations, hours, and routes are fetched live.',
     openDealLink: 'View deal',
     importPhotoHint: 'Photo fetched automatically from public catalogs.',
+    productsCount: 'products',
+    showingOf: 'Showing {shown} of {total} products',
+    showMoreProducts: 'Show more products (+{count})',
+    showAllProducts: 'Show all',
   },
 } as const;
 
