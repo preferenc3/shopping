@@ -448,6 +448,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                           {canonicalProd && (
                             <ProductThumb
                               src={canonicalProd.imageUrl}
+                              productId={canonicalProd.id}
                               alt={getProductName(canonicalProd, lang)}
                               size="sm"
                             />

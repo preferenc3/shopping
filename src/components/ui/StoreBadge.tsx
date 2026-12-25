@@ -1,6 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { getChainById } from '../../data/chains.js';
-import { toProxiedImageUrl } from '../../utils/imageUrl';
+import {
+  SELF_HOSTED_ORIGIN,
+  toCloudRunFallbackUrl,
+  toLocalOrProxiedImageUrl,
+} from '../../utils/imageUrl';
 
 interface StoreBadgeProps {
   chainId: string;
@@ -17,9 +21,9 @@ const SIZE_MAP = {
 
 export function StoreBadge({ chainId, size = 'sm', showName = true, className = '' }: StoreBadgeProps) {
   const chain = getChainById(chainId);
-  const [stage, setStage] = useState<'proxy' | 'direct' | 'failed'>('proxy');
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'failed'>('primary');
   useEffect(() => {
-    setStage('proxy');
+    setStage('primary');
   }, [chain.logoUrl]);
 
   const initials = chain.name
@@ -31,15 +35,16 @@ export function StoreBadge({ chainId, size = 'sm', showName = true, className = 
     .slice(0, 2)
     .toUpperCase();
 
-  const raw = (chain.logoUrl || '').trim();
-  const isAllowedFormat = raw.startsWith('/') || raw.startsWith('https://');
-  const proxied = isAllowedFormat ? toProxiedImageUrl(raw) : '';
-  const activeSrc = stage === 'proxy' ? proxied : stage === 'direct' ? raw : '';
+  const primarySrc = toLocalOrProxiedImageUrl(chain.logoUrl);
+  const fallbackSrc = toCloudRunFallbackUrl(chain.logoUrl);
+  const activeSrc = stage === 'primary' ? primarySrc : stage === 'fallback' ? fallbackSrc : '';
   const hasLogo = Boolean(activeSrc) && stage !== 'failed';
+  const referrerPolicy =
+    stage === 'fallback' && !fallbackSrc.startsWith(SELF_HOSTED_ORIGIN) ? 'no-referrer' : undefined;
 
   const handleError = () => {
-    if (stage === 'proxy' && proxied !== raw && raw.startsWith('https://')) {
-      setStage('direct');
+    if (stage === 'primary' && fallbackSrc && fallbackSrc !== primarySrc) {
+      setStage('fallback');
     } else {
       setStage('failed');
     }
@@ -56,7 +61,7 @@ export function StoreBadge({ chainId, size = 'sm', showName = true, className = 
             alt={chain.name}
             loading="lazy"
             decoding="async"
-            referrerPolicy={stage === 'direct' ? 'no-referrer' : undefined}
+            referrerPolicy={referrerPolicy}
             onError={handleError}
             className="h-full w-full object-contain p-[1px]"
           />

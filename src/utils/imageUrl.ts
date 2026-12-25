@@ -10,11 +10,15 @@ const ALLOWED_PROXY_HOSTS = new Set([
   'images.openfoodfacts.net',
 ]);
 
-const SELF_HOSTED_ORIGIN = 'https://cossmart-md-430021709180.europe-west2.run.app';
+export const SELF_HOSTED_ORIGIN = 'https://cossmart-md-430021709180.europe-west2.run.app';
 
-export function toLocalOrProxiedImageUrl(raw?: string): string {
+const SAFE_ID_RE = /^[A-Za-z0-9_-]+$/;
+
+export function toLocalOrProxiedImageUrl(raw?: string, productId?: string): string {
   const s = (raw || '').trim();
-  if (!s) return '';
+  if (!s) {
+    return productId && SAFE_ID_RE.test(productId) ? `/product-images/${productId}.jpg` : '';
+  }
   if (s.startsWith('/product-images/') || s.startsWith('/store-logos/') || s.startsWith('/api/img?')) {
     return s;
   }
@@ -36,9 +40,23 @@ export function toLocalOrProxiedImageUrl(raw?: string): string {
       return `/api/img?u=${encodeURIComponent(parsed.toString())}`;
     }
   } catch {
-    return '';
+    return productId && SAFE_ID_RE.test(productId) ? `/product-images/${productId}.jpg` : '';
   }
   return s;
+}
+
+export function toCloudRunFallbackUrl(raw?: string, productId?: string): string {
+  const s = (raw || '').trim();
+  if (s.startsWith('/product-images/') || s.startsWith('/store-logos/')) {
+    return `${SELF_HOSTED_ORIGIN}${s}`;
+  }
+  if (s.startsWith('https://')) {
+    return s;
+  }
+  if (productId && SAFE_ID_RE.test(productId)) {
+    return `${SELF_HOSTED_ORIGIN}/product-images/${productId}.jpg`;
+  }
+  return '';
 }
 
 export const toProxiedImageUrl = toLocalOrProxiedImageUrl;

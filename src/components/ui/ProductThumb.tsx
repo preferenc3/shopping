@@ -1,29 +1,35 @@
 import React, { useEffect, useState } from 'react';
 import { Package } from 'lucide-react';
-import { toProxiedImageUrl } from '../../utils/imageUrl';
+import {
+  SELF_HOSTED_ORIGIN,
+  toCloudRunFallbackUrl,
+  toLocalOrProxiedImageUrl,
+} from '../../utils/imageUrl';
 
 interface ProductThumbProps {
   src?: string;
+  productId?: string;
   alt: string;
   size?: 'xs' | 'sm' | 'md' | 'card';
   className?: string;
 }
 
-export function ProductThumb({ src, alt, size = 'card', className = '' }: ProductThumbProps) {
-  const [stage, setStage] = useState<'proxy' | 'direct' | 'failed'>('proxy');
+export function ProductThumb({ src, productId, alt, size = 'card', className = '' }: ProductThumbProps) {
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'failed'>('primary');
   useEffect(() => {
-    setStage('proxy');
-  }, [src]);
+    setStage('primary');
+  }, [src, productId]);
 
-  const raw = (src || '').trim();
-  const isAllowedFormat = raw.startsWith('/') || raw.startsWith('https://');
-  const proxied = isAllowedFormat ? toProxiedImageUrl(raw) : '';
-  const activeSrc = stage === 'proxy' ? proxied : stage === 'direct' ? raw : '';
+  const primarySrc = toLocalOrProxiedImageUrl(src, productId);
+  const fallbackSrc = toCloudRunFallbackUrl(src, productId);
+  const activeSrc = stage === 'primary' ? primarySrc : stage === 'fallback' ? fallbackSrc : '';
   const valid = Boolean(activeSrc) && stage !== 'failed';
+  const referrerPolicy =
+    stage === 'fallback' && !fallbackSrc.startsWith(SELF_HOSTED_ORIGIN) ? 'no-referrer' : undefined;
 
   const handleError = () => {
-    if (stage === 'proxy' && proxied !== raw && raw.startsWith('https://')) {
-      setStage('direct');
+    if (stage === 'primary' && fallbackSrc && fallbackSrc !== primarySrc) {
+      setStage('fallback');
     } else {
       setStage('failed');
     }
@@ -40,7 +46,7 @@ export function ProductThumb({ src, alt, size = 'card', className = '' }: Produc
             alt={alt}
             loading="eager"
             decoding="async"
-            referrerPolicy={stage === 'direct' ? 'no-referrer' : undefined}
+            referrerPolicy={referrerPolicy}
             onError={handleError}
             className="h-full w-full object-contain transition-transform duration-200 group-hover:scale-[1.04]"
           />
@@ -66,7 +72,7 @@ export function ProductThumb({ src, alt, size = 'card', className = '' }: Produc
           alt={alt}
           loading="lazy"
           decoding="async"
-          referrerPolicy={stage === 'direct' ? 'no-referrer' : undefined}
+          referrerPolicy={referrerPolicy}
           onError={handleError}
           className="h-full w-full object-contain"
         />

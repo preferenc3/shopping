@@ -606,12 +606,26 @@ app.use(
         filePath.includes(`${path.sep}store-logos${path.sep}`)
       ) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        if (
+          filePath.includes(`${path.sep}product-images${path.sep}`) ||
+          filePath.includes(`${path.sep}store-logos${path.sep}`)
+        ) {
+          res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+        }
       }
     },
   })
 );
 app.use((req, res, next) => {
   if (req.method !== 'GET' || req.path.startsWith('/api/')) return next();
+  if (
+    req.path.startsWith('/product-images/') ||
+    req.path.startsWith('/store-logos/') ||
+    req.path.startsWith('/assets/')
+  ) {
+    return res.status(404).end();
+  }
   res.setHeader('Cache-Control', 'no-cache');
   return res.sendFile(path.join(distDir, 'index.html'), (err) => err && next());
 });

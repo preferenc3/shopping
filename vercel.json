@@ -9,6 +9,14 @@
       "destination": "https://cossmart-md-430021709180.europe-west2.run.app/api/:path*"
     },
     {
+      "source": "/product-images/:path*",
+      "destination": "https://cossmart-md-430021709180.europe-west2.run.app/product-images/:path*"
+    },
+    {
+      "source": "/store-logos/:path*",
+      "destination": "https://cossmart-md-430021709180.europe-west2.run.app/store-logos/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

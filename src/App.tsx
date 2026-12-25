@@ -1176,6 +1176,7 @@ export default function App() {
                               <div className="relative">
                                 <ProductThumb
                                   src={product.imageUrl}
+                                  productId={product.id}
                                   alt={getProductName(product, lang)}
                                   size="card"
                                 />
@@ -1573,6 +1574,7 @@ export default function App() {
                                           )}
                                           <ProductThumb
                                             src={item.product.imageUrl}
+                                            productId={item.product.id}
                                             alt={getProductName(item.product, lang)}
                                             size="xs"
                                           />
@@ -1714,6 +1716,9 @@ export default function App() {
             </div>
           </section>
         </div>
+        <footer className="mt-8 border-t border-slate-200/80 pt-4 text-center text-[11px] text-slate-400 dark:border-slate-800">
+          CoșSmart MD · v3.1 · 390 produse cu fotografii locale
+        </footer>
       </main>
 
       {!prefs.onboardingDone && (

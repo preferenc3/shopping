@@ -188,7 +188,7 @@ export function ProposePriceModal({
     >
       <form onSubmit={handleSubmit} className="space-y-4">
         <div className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3 dark:border-slate-800 dark:bg-slate-900/60">
-          <ProductThumb src={product.imageUrl} alt={getProductName(product, lang)} size="md" />
+          <ProductThumb src={product.imageUrl} productId={product.id} alt={getProductName(product, lang)} size="md" />
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold">{getProductName(product, lang)}</div>
             <div className="text-xs text-slate-500">
