@@ -10,12 +10,22 @@ const ALLOWED_PROXY_HOSTS = new Set([
   'images.openfoodfacts.net',
 ]);
 
-export function toProxiedImageUrl(raw?: string): string {
+const SELF_HOSTED_ORIGIN = 'https://cossmart-md-430021709180.europe-west2.run.app';
+
+export function toLocalOrProxiedImageUrl(raw?: string): string {
   const s = (raw || '').trim();
   if (!s) return '';
-  if (s.startsWith('/api/img?')) return s;
+  if (s.startsWith('/product-images/') || s.startsWith('/store-logos/') || s.startsWith('/api/img?')) {
+    return s;
+  }
   try {
     const parsed = new URL(s);
+    if (
+      parsed.origin === SELF_HOSTED_ORIGIN &&
+      (parsed.pathname.startsWith('/product-images/') || parsed.pathname.startsWith('/store-logos/'))
+    ) {
+      return parsed.pathname;
+    }
     if (
       parsed.protocol === 'https:' &&
       !parsed.username &&
@@ -30,3 +40,5 @@ export function toProxiedImageUrl(raw?: string): string {
   }
   return s;
 }
+
+export const toProxiedImageUrl = toLocalOrProxiedImageUrl;

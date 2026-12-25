@@ -600,7 +600,11 @@ app.use(
     setHeaders(res, filePath) {
       if (filePath.endsWith('index.html')) {
         res.setHeader('Cache-Control', 'no-cache');
-      } else if (filePath.includes(`${path.sep}assets${path.sep}`)) {
+      } else if (
+        filePath.includes(`${path.sep}assets${path.sep}`) ||
+        filePath.includes(`${path.sep}product-images${path.sep}`) ||
+        filePath.includes(`${path.sep}store-logos${path.sep}`)
+      ) {
         res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       }
     },

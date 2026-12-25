@@ -16,7 +16,7 @@ export function ProductThumb({ src, alt, size = 'card', className = '' }: Produc
   }, [src]);
 
   const raw = (src || '').trim();
-  const isAllowedFormat = raw.startsWith('https://') || raw.startsWith('/api/img?');
+  const isAllowedFormat = raw.startsWith('/') || raw.startsWith('https://');
   const proxied = isAllowedFormat ? toProxiedImageUrl(raw) : '';
   const activeSrc = stage === 'proxy' ? proxied : stage === 'direct' ? raw : '';
   const valid = Boolean(activeSrc) && stage !== 'failed';

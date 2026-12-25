@@ -32,7 +32,8 @@ export function StoreBadge({ chainId, size = 'sm', showName = true, className = 
     .toUpperCase();
 
   const raw = (chain.logoUrl || '').trim();
-  const proxied = raw ? toProxiedImageUrl(raw) : '';
+  const isAllowedFormat = raw.startsWith('/') || raw.startsWith('https://');
+  const proxied = isAllowedFormat ? toProxiedImageUrl(raw) : '';
   const activeSrc = stage === 'proxy' ? proxied : stage === 'direct' ? raw : '';
   const hasLogo = Boolean(activeSrc) && stage !== 'failed';
 

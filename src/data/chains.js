@@ -10,7 +10,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Linella',
     cardNameEn: 'Linella Card',
     searchQuery: 'Linella supermarket',
-    logoUrl: 'https://cdn.mooldo.com/logo/4BdnOi9vVJSZ1npa343uygGdNVTSXEvIYIkMUg6w.jpg',
+    logoUrl: '/store-logos/linella.jpg',
     is24hDefault: false,
   },
   {
@@ -24,7 +24,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта My Local',
     cardNameEn: 'My Local Card',
     searchQuery: 'Local discounter market',
-    logoUrl: 'https://cdn.mooldo.com/logo/o5UyuzYJE1DXIGjKBLjtNeCIALde3j9VvSFe8gzx.jpg',
+    logoUrl: '/store-logos/local.jpg',
     is24hDefault: false,
   },
   {
@@ -38,7 +38,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Slavena',
     cardNameEn: 'Slavena Card',
     searchQuery: 'Slavena Mega Market',
-    logoUrl: 'https://cdn.mooldo.com/logo/Gs8sMAC1xopCOEdG0bkd32mQvuOjSMFqhh4BZnuS.jpg',
+    logoUrl: '/store-logos/slavena.jpg',
     is24hDefault: false,
   },
   {
@@ -52,7 +52,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Kaufland Card',
     cardNameEn: 'Kaufland Card',
     searchQuery: 'Kaufland',
-    logoUrl: 'https://cdn.mooldo.com/logo/nKYWRxhDW8Il15JguoTY7NydHEWMmGCZPxDmQHQ2.jpg',
+    logoUrl: '/store-logos/kaufland.jpg',
     is24hDefault: false,
   },
   {
@@ -66,7 +66,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта METRO',
     cardNameEn: 'METRO Card',
     searchQuery: 'METRO Cash & Carry',
-    logoUrl: 'https://cdn.mooldo.com/logo/o9wLKTribpFukDSKh27JdKFXGa1mw3iXqZEIu6iF.jpg',
+    logoUrl: '/store-logos/metro.jpg',
     is24hDefault: false,
   },
   {
@@ -80,7 +80,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Bonus',
     cardNameEn: 'Bonus Card',
     searchQuery: 'Bonus supermarket',
-    logoUrl: 'https://cdn.mooldo.com/logo/Hl4wWdSocChdOL7vsaUmwHOZo0mPZ0hdz3mgG2d7.jpg',
+    logoUrl: '/store-logos/bonus.jpg',
     is24hDefault: false,
   },
   {
@@ -94,7 +94,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Fourchette',
     cardNameEn: 'Fourchette Card',
     searchQuery: 'Fourchette supermarket',
-    logoUrl: 'https://cdn.mooldo.com/logo/Z4IZ9KhZXhXRwDamTXkEoltXF7WsD96nC5KOPwUh.jpg',
+    logoUrl: '/store-logos/fourchette.jpg',
     is24hDefault: false,
   },
   {
@@ -108,7 +108,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Casa Curată',
     cardNameEn: 'Casa Curată Card',
     searchQuery: 'Casa Curata',
-    logoUrl: 'https://cdn.mooldo.com/logo/Wk4OefHfyMHc0Wh2foCYeilSyYT36zMbASMJFUfK.jpg',
+    logoUrl: '/store-logos/casa_curata.jpg',
     is24hDefault: false,
   },
   {
@@ -122,7 +122,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Bucuria',
     cardNameEn: 'Bucuria',
     searchQuery: 'Bucuria magazin bomboane',
-    logoUrl: 'https://bucuria.md/images/favicons/favicon-96x96.png',
+    logoUrl: '/store-logos/bucuria.jpg',
     is24hDefault: false,
   },
   {
@@ -150,7 +150,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Primul',
     cardNameEn: 'Primul Card',
     searchQuery: 'Primul magazin',
-    logoUrl: 'https://cdn.mooldo.com/logo/KgYL6ddCNYhimlMzLxGpQ7v9RJq2wcWzqtmP6ShD.jpg',
+    logoUrl: '/store-logos/primul.jpg',
     is24hDefault: false,
   },
   {
@@ -164,7 +164,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Cip',
     cardNameEn: 'Cip Card',
     searchQuery: 'Cip Market',
-    logoUrl: 'https://cdn.mooldo.com/logo/Af3CspOX9WwSpr6GGrm80aGg43VKXiyBBjiJxpkD.jpg',
+    logoUrl: '/store-logos/cip.jpg',
     is24hDefault: false,
   },
   {
@@ -192,7 +192,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'JYSK',
     cardNameEn: 'JYSK',
     searchQuery: 'JYSK',
-    logoUrl: 'https://cdn.mooldo.com/logo/jjx225P8w5tMxKykw2EFqnrZOagfr6DE6g74p4xU.jpg',
+    logoUrl: '/store-logos/jysk.jpg',
     is24hDefault: false,
   },
   {
@@ -234,7 +234,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Nr1',
     cardNameEn: 'Nr1 Card',
     searchQuery: 'Nr1 supermarket',
-    logoUrl: 'https://cdn.mooldo.com/logo/Aa3zY9uLgZbbis4dk7Ddc2l0BT17yjt2WLqRWRVA.jpg',
+    logoUrl: '/store-logos/nr1.jpg',
     is24hDefault: false,
   },
   {
@@ -248,7 +248,7 @@ export const STORE_CHAINS = [
     cardNameRu: 'Карта Fidesco',
     cardNameEn: 'Fidesco Card',
     searchQuery: 'Fidesco supermarket',
-    logoUrl: 'https://cdn.mooldo.com/logo/npYUN0OZlKdfh3CoKNoi3VJ15lD8zm4Je42rVpH1.jpg',
+    logoUrl: '/store-logos/fidesco.jpg',
     is24hDefault: false,
   },
   {
