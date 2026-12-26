@@ -532,7 +532,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                     <select
                       value={editProdId}
                       onChange={(e) => setEditProdId(e.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       {products.map((pr) => (
                         <option key={pr.id} value={pr.id}>
@@ -543,7 +543,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                     <select
                       value={editChainId}
                       onChange={(e) => setEditChainId(e.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       {STORE_CHAINS.map((c) => (
                         <option key={c.id} value={c.id}>
@@ -554,7 +554,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                     <select
                       value={editCity}
                       onChange={(e) => setEditCity(e.target.value as 'all' | 'balti' | 'chisinau')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="all">Bălți + Chișinău</option>
                       <option value="balti">Bălți</option>
@@ -570,12 +570,12 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={editPrice}
                       onChange={(e) => setEditPrice(e.target.value)}
                       placeholder="Preț 1 buc"
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <select
                       value={editPriceType}
                       onChange={(e) => setEditPriceType(e.target.value as 'fixed' | 'approx')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       <option value="fixed">{t(lang, 'priceFixed')}</option>
                       <option value="approx">{t(lang, 'priceApprox')}</option>
@@ -586,7 +586,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={editMinQty}
                       onChange={(e) => setEditMinQty(e.target.value)}
                       placeholder={t(lang, 'minPromoQtyLabel')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <input
                       type="number"
@@ -595,7 +595,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={editPromoTotal}
                       onChange={(e) => setEditPromoTotal(e.target.value)}
                       placeholder={t(lang, 'promoTotalPriceLabel')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <button
@@ -621,28 +621,28 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={newNameRo}
                       onChange={(e) => setNewNameRo(e.target.value)}
                       placeholder={t(lang, 'productNameRo')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <input
                       type="text"
                       value={newNameRu}
                       onChange={(e) => setNewNameRu(e.target.value)}
                       placeholder={t(lang, 'productNameRu')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <input
                       type="text"
                       value={newNameEn}
                       onChange={(e) => setNewNameEn(e.target.value)}
                       placeholder={t(lang, 'productNameEn')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
                     <select
                       value={newCat}
                       onChange={(e) => setNewCat(e.target.value)}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     >
                       {PRODUCT_CATEGORIES.filter((c) => c.id !== 'all').map((c) => (
                         <option key={c.id} value={c.id}>
@@ -655,7 +655,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={newUnit}
                       onChange={(e) => setNewUnit(e.target.value)}
                       placeholder={t(lang, 'unitLabel')}
-                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                   </div>
                   <div className="flex flex-wrap items-center gap-2.5">
@@ -665,7 +665,7 @@ export function AdminModal({ lang, city, products, onCatalogUpdated, onClose }: 
                       value={newImageUrl}
                       onChange={(e) => setNewImageUrl(e.target.value)}
                       placeholder={t(lang, 'productImageUrl')}
-                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs dark:border-slate-700 dark:bg-slate-900"
+                      className="min-w-[200px] flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                     />
                     <button
                       type="button"

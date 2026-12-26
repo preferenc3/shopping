@@ -25,7 +25,7 @@ export function toLocalOrProxiedImageUrl(raw?: string, productId?: string): stri
   try {
     const parsed = new URL(s);
     if (
-      parsed.origin === SELF_HOSTED_ORIGIN &&
+      (parsed.origin === SELF_HOSTED_ORIGIN || parsed.origin === 'https://shoppingsmart.cloud.run') &&
       (parsed.pathname.startsWith('/product-images/') || parsed.pathname.startsWith('/store-logos/'))
     ) {
       return parsed.pathname;

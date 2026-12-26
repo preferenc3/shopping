@@ -121,10 +121,11 @@ const toWaypoint = (w) => {
   if (typeof w === 'string' && w.trim() && w.length <= 300) {
     return { address: w.trim() };
   }
-  const placeId = typeof w?.placeId === 'string' ? w.placeId.replace(/^places\//, '') : '';
-  if (PLACE_ID_RE.test(placeId)) return { placeId };
   const latLng = toLatLng(w);
-  return latLng ? { location: { latLng } } : null;
+  if (latLng) return { location: { latLng } };
+  const placeId = typeof w?.placeId === 'string' ? w.placeId.replace(/^places\//, '') : '';
+  if (PLACE_ID_RE.test(placeId) && !placeId.startsWith('osm_')) return { placeId };
+  return null;
 };
 
 async function callMapsApi({ url, fieldMask, body }) {
@@ -370,7 +371,64 @@ app.get('/api/places/:placeId', (req, res) => {
   });
 });
 
-app.post('/api/routes', (req, res) => {
+const routeCache = new Map();
+const ROUTE_CACHE_MAX = 200;
+const ROUTE_CACHE_TTL_MS = 30 * 60 * 1000;
+
+function getCachedRoute(key) {
+  const hit = routeCache.get(key);
+  if (!hit) return null;
+  if (Date.now() >= hit.expiresAt) {
+    routeCache.delete(key);
+    return null;
+  }
+  routeCache.delete(key);
+  routeCache.set(key, hit);
+  return hit.data;
+}
+
+function setCachedRoute(key, data) {
+  while (routeCache.size >= ROUTE_CACHE_MAX && routeCache.size > 0) {
+    const oldest = routeCache.keys().next().value;
+    if (!oldest) break;
+    routeCache.delete(oldest);
+  }
+  routeCache.set(key, { data, expiresAt: Date.now() + ROUTE_CACHE_TTL_MS });
+}
+
+async function osrmFallbackRoute(points, travelMode) {
+  if (!Array.isArray(points) || points.length < 2) return null;
+  const coords = points.map((p) => `${p.longitude},${p.latitude}`).join(';');
+  const url = `https://router.project-osrm.org/route/v1/driving/${coords}?overview=full&geometries=polyline`;
+  try {
+    const resp = await fetch(url, {
+      headers: { 'User-Agent': OSM_UA, Accept: 'application/json' },
+      signal: AbortSignal.timeout(7000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json().catch(() => null);
+    if (data?.code !== 'Ok' || !data?.routes?.[0]?.geometry) return null;
+    const dist = Math.round(Number(data.routes[0].distance) || 0);
+    const durSec =
+      travelMode === 'WALK'
+        ? Math.max(60, Math.round(dist / 1.333))
+        : Math.max(60, Math.round(Number(data.routes[0].duration) || 0));
+    return {
+      routes: [
+        {
+          distanceMeters: dist,
+          duration: `${durSec}s`,
+          polyline: { encodedPolyline: data.routes[0].geometry },
+        },
+      ],
+      source: 'osrm',
+    };
+  } catch {
+    return null;
+  }
+}
+
+app.post('/api/routes', async (req, res) => {
   const origin = toWaypoint(req.body?.origin);
   const destination = toWaypoint(req.body?.destination);
   const raw =
@@ -398,7 +456,17 @@ app.post('/api/routes', (req, res) => {
     intermediates.length > 1 &&
     travelMode !== 'TRANSIT';
 
-  return forwardMaps(res, {
+  const originLatLng = toLatLng(req.body?.origin);
+  const destLatLng = toLatLng(req.body?.destination);
+  const interLatLngs = rawIntermediates.map(toLatLng);
+  const allAreCoords = Boolean(originLatLng && destLatLng && interLatLngs.every(Boolean));
+  const allCoordPoints = allAreCoords ? [originLatLng, ...interLatLngs, destLatLng] : null;
+
+  const cacheKey = `${travelMode}:${optimizeWaypointOrder ? 1 : 0}:${JSON.stringify([origin, ...intermediates, destination])}`;
+  const cached = getCachedRoute(cacheKey);
+  if (cached) return res.status(200).json(cached);
+
+  const r = await callMapsApi({
     url: 'https://routes.googleapis.com/directions/v2:computeRoutes',
     fieldMask:
       'routes.distanceMeters,routes.duration,routes.polyline.encodedPolyline,routes.optimizedIntermediateWaypointIndex,routes.legs.distanceMeters,routes.legs.duration',
@@ -411,6 +479,21 @@ app.post('/api/routes', (req, res) => {
       ...(travelMode === 'DRIVE' ? { routingPreference: 'TRAFFIC_AWARE' } : {}),
     },
   });
+
+  if (r.ok && r.data?.routes?.[0]?.polyline?.encodedPolyline) {
+    setCachedRoute(cacheKey, r.data);
+    return res.status(200).json(r.data);
+  }
+
+  if (allCoordPoints) {
+    const osrmData = await osrmFallbackRoute(allCoordPoints, travelMode);
+    if (osrmData) {
+      setCachedRoute(cacheKey, osrmData);
+      return res.status(200).json(osrmData);
+    }
+  }
+
+  return res.status(r.status || 502).json({ error: r.error || 'Routing unavailable.' });
 });
 
 app.get('/api/live-deals', async (req, res) => {

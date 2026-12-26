@@ -33,6 +33,7 @@ import {
   Loader2,
   QrCode,
   Check,
+  Map as MapIcon,
 } from 'lucide-react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { auth } from './firebase';
@@ -142,6 +143,19 @@ export default function App() {
     encodedPolyline?: string;
     error?: string;
   } | null>(null);
+  const [loadingRoute, setLoadingRoute] = useState(false);
+
+  // Navigation tabs (zero-scroll access to receipt & map)
+  const [mobileSection, setMobileSection] = useState<'catalog' | 'panel'>('catalog');
+  const [rightPanelTab, setRightPanelTab] = useState<'receipt' | 'map'>('receipt');
+  const openMapView = () => {
+    setMobileSection('panel');
+    setRightPanelTab('map');
+  };
+  const openReceiptView = () => {
+    setMobileSection('panel');
+    setRightPanelTab('receipt');
+  };
 
   // Modals & toast
   const [showCardsModal, setShowCardsModal] = useState(false);
@@ -453,7 +467,7 @@ export default function App() {
     if (!optimization) return null;
     const base =
       activeReceiptTab === 'recommended' ? optimization.recommended : optimization.standard;
-    const stopKey = `${prefs.transportMode}:${startLocation.lat.toFixed(4)},${startLocation.lng.toFixed(4)}:${base.stops.map((s) => s.branch.id).join(',')}`;
+    const stopKey = `${prefs.transportMode}:${startLocation.lat.toFixed(4)},${startLocation.lng.toFixed(4)}:${base.stops.map((s) => `${s.branch.id}@${s.branch.position.lat.toFixed(4)},${s.branch.position.lng.toFixed(4)}`).join('|')}`;
     if (realRouteInfo && realRouteInfo.key === stopKey && realRouteInfo.distanceKm > 0) {
       const realFuel = calcFuelCost(
         realRouteInfo.distanceKm,
@@ -488,16 +502,21 @@ export default function App() {
     const base =
       activeReceiptTab === 'recommended' ? optimization.recommended : optimization.standard;
     if (base.stops.length === 0) return '';
-    return `${prefs.transportMode}:${startLocation.lat.toFixed(4)},${startLocation.lng.toFixed(4)}:${base.stops.map((s) => s.branch.id).join(',')}`;
+    return `${prefs.transportMode}:${startLocation.lat.toFixed(4)},${startLocation.lng.toFixed(4)}:${base.stops.map((s) => `${s.branch.id}@${s.branch.position.lat.toFixed(4)},${s.branch.position.lng.toFixed(4)}`).join('|')}`;
   }, [optimization, activeReceiptTab, prefs.transportMode, startLocation.lat, startLocation.lng]);
 
   useEffect(() => {
-    if (!routeKey || !optimization) return;
+    if (!routeKey || !optimization) {
+      setLoadingRoute(false);
+      return;
+    }
     if (realRouteInfo?.key === routeKey) return;
     const base =
       activeReceiptTab === 'recommended' ? optimization.recommended : optimization.standard;
     if (base.stops.length === 0) return;
 
+    let cancelled = false;
+    setLoadingRoute(true);
     const timer = setTimeout(async () => {
       try {
         const resp = await fetch('/api/routes', {
@@ -506,12 +525,13 @@ export default function App() {
           body: JSON.stringify({
             origin: startLocation,
             destination: startLocation,
-            intermediates: base.stops.map((s) => ({ placeId: s.branch.id })),
+            intermediates: base.stops.map((s) => s.branch.position),
             travelMode: prefs.transportMode === 'walk' ? 'WALK' : 'DRIVE',
             optimizeWaypointOrder: base.stops.length > 1,
           }),
         });
         const data = await resp.json().catch(() => null);
+        if (cancelled) return;
         if (!resp.ok) {
           setRealRouteInfo({
             key: routeKey,
@@ -532,16 +552,22 @@ export default function App() {
           encodedPolyline: rt.polyline?.encodedPolyline,
         });
       } catch {
+        if (cancelled) return;
         setRealRouteInfo({
           key: routeKey,
           distanceKm: 0,
           durationMinutes: 0,
           error: 'Failed to reach routing service.',
         });
+      } finally {
+        if (!cancelled) setLoadingRoute(false);
       }
-    }, 450);
+    }, 120);
 
-    return () => clearTimeout(timer);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [routeKey]);
 
@@ -695,6 +721,30 @@ export default function App() {
 
             <button
               type="button"
+              onClick={openMapView}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition ${
+                rightPanelTab === 'map'
+                  ? 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-500 dark:bg-emerald-600'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-emerald-600 dark:border-slate-800 dark:bg-slate-900 dark:text-slate-200'
+              }`}
+            >
+              <MapIcon className="h-3.5 w-3.5" strokeWidth={1.9} />
+              <span>{t(lang, 'mapBtn')}</span>
+              {activePlan && activePlan.stops.length > 0 && (
+                <span
+                  className={`rounded px-1.5 text-[10px] font-bold tabular-nums ${
+                    rightPanelTab === 'map'
+                      ? 'bg-white/20 text-white'
+                      : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                  }`}
+                >
+                  {activePlan.stops.length}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => {
                 setQrViewerChainId(null);
                 setShowCardsModal(true);
@@ -760,6 +810,68 @@ export default function App() {
         </div>
       </header>
 
+      {/* Sticky quick switcher for mobile & tablet (zero-scroll access to receipt and map) */}
+      <div className="sticky top-0 z-20 border-b border-slate-200/90 bg-white/95 px-4 py-2 backdrop-blur-md lg:hidden dark:border-slate-800 dark:bg-[#101513]/95">
+        <div className="mx-auto grid max-w-7xl grid-cols-3 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1 dark:border-slate-800 dark:bg-slate-900">
+          <button
+            type="button"
+            onClick={() => setMobileSection('catalog')}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+              mobileSection === 'catalog'
+                ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <Layers className="h-3.5 w-3.5" />
+            <span>{t(lang, 'catalogTabBtn')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={openReceiptView}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+              mobileSection === 'panel' && rightPanelTab === 'receipt'
+                ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <ShoppingBag className="h-3.5 w-3.5" />
+            <span className="truncate">{t(lang, 'basketTitle')}</span>
+            {totalCartItems > 0 && (
+              <span
+                className={`rounded px-1 text-[10px] font-bold tabular-nums ${
+                  mobileSection === 'panel' && rightPanelTab === 'receipt'
+                    ? 'bg-emerald-100 text-emerald-800 dark:bg-white/20 dark:text-white'
+                    : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+                }`}
+              >
+                {totalCartItems}
+              </span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={openMapView}
+            className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-2 py-2 text-xs font-semibold transition ${
+              mobileSection === 'panel' && rightPanelTab === 'map'
+                ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                : 'text-slate-600 dark:text-slate-400'
+            }`}
+          >
+            <MapIcon className="h-3.5 w-3.5" />
+            <span>{t(lang, 'mapBtn')}</span>
+            <span
+              className={`rounded px-1 text-[10px] font-bold tabular-nums ${
+                mobileSection === 'panel' && rightPanelTab === 'map'
+                  ? 'bg-emerald-100 text-emerald-800 dark:bg-white/20 dark:text-white'
+                  : 'bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-200'
+              }`}
+            >
+              {activePlan ? activePlan.stops.length : openBranches.length}
+            </span>
+          </button>
+        </div>
+      </div>
+
       <main className="mx-auto max-w-7xl space-y-5 px-4 py-5">
         {/* Compact Context Toolbar */}
         <section className="grid grid-cols-1 gap-4 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:grid-cols-12 dark:border-slate-800 dark:bg-[#131816]">
@@ -780,7 +892,7 @@ export default function App() {
                   value={addrQuery}
                   onChange={(e) => setAddrQuery(e.target.value)}
                   placeholder={prefs.startAddress || t(lang, 'searchAddressPlaceholder')}
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:focus:bg-slate-900"
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-emerald-500 dark:focus:bg-slate-950"
                 />
                 {addrSuggestions.length > 0 && (
                   <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg dark:border-slate-700 dark:bg-[#131816]">
@@ -850,7 +962,7 @@ export default function App() {
                 type="datetime-local"
                 value={customDateTime}
                 onChange={(e) => setCustomDateTime(e.target.value)}
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs tabular-nums dark:border-slate-700 dark:bg-slate-900"
+                className="w-full rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs text-slate-900 tabular-nums dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
               />
             )}
           </div>
@@ -933,9 +1045,11 @@ export default function App() {
         </section>
 
         {/* Main 2-column Workspace */}
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
           {/* LEFT: Catalog / Store / Live Deals */}
-          <section className="space-y-4 xl:col-span-7">
+          <section
+            className={`${mobileSection === 'catalog' ? 'block' : 'hidden'} space-y-4 lg:col-span-7 lg:block`}
+          >
             <Tabs.Root
               value={browseMode}
               onValueChange={(v) => setBrowseMode(v as BrowseMode)}
@@ -973,7 +1087,7 @@ export default function App() {
                       <select
                         value={selectedChainFilter}
                         onChange={(e) => setSelectedChainFilter(e.target.value)}
-                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold dark:border-slate-700 dark:bg-slate-900"
+                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                       >
                         {cityChains.map((c) => (
                           <option key={c.id} value={c.id}>
@@ -994,7 +1108,7 @@ export default function App() {
                         value={liveQuery}
                         onChange={(e) => setLiveQuery(e.target.value)}
                         placeholder={t(lang, 'liveSearchPlaceholder')}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-emerald-500 dark:focus:bg-slate-950"
                       />
                     </div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
@@ -1010,7 +1124,7 @@ export default function App() {
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         placeholder={t(lang, 'searchProductPlaceholder')}
-                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-9 pr-4 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-emerald-600 focus:bg-white focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100 dark:placeholder:text-slate-400 dark:focus:border-emerald-500 dark:focus:bg-slate-950"
                       />
                     </div>
 
@@ -1302,9 +1416,60 @@ export default function App() {
             </Tabs.Root>
           </section>
 
-          {/* RIGHT: Digital Receipt & Route Planner */}
-          <section className="space-y-4 xl:col-span-5">
-            <div className="sticky top-20 space-y-4">
+          {/* RIGHT: Tabbed Digital Receipt & Dedicated Map */}
+          <section
+            className={`${mobileSection === 'panel' ? 'block' : 'hidden'} space-y-4 lg:col-span-5 lg:block`}
+          >
+            <div className="sticky top-20 space-y-3">
+              {/* Desktop switcher (Bon digital / Hartă) */}
+              <div className="hidden rounded-2xl border border-slate-200/90 bg-white p-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.03)] lg:grid lg:grid-cols-2 lg:gap-1.5 dark:border-slate-800 dark:bg-[#131816]">
+                <button
+                  type="button"
+                  onClick={() => setRightPanelTab('receipt')}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                    rightPanelTab === 'receipt'
+                      ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <ShoppingBag className="h-3.5 w-3.5" />
+                  <span>{t(lang, 'basketTitle')}</span>
+                  <span
+                    className={`rounded px-1.5 text-[10px] font-bold tabular-nums ${
+                      rightPanelTab === 'receipt'
+                        ? 'bg-white/20 text-white'
+                        : 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                    }`}
+                  >
+                    {totalCartItems}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRightPanelTab('map')}
+                  className={`inline-flex items-center justify-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold transition ${
+                    rightPanelTab === 'map'
+                      ? 'bg-emerald-700 text-white shadow-xs dark:bg-emerald-600'
+                      : 'text-slate-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:bg-slate-800'
+                  }`}
+                >
+                  <MapIcon className="h-3.5 w-3.5" />
+                  <span>{t(lang, 'routeMapTitle')}</span>
+                  {activePlan && activePlan.stops.length > 0 && (
+                    <span
+                      className={`rounded px-1.5 text-[10px] font-bold tabular-nums ${
+                        rightPanelTab === 'map'
+                          ? 'bg-white/20 text-white'
+                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200'
+                      }`}
+                    >
+                      {activePlan.stops.length}
+                    </span>
+                  )}
+                </button>
+              </div>
+
+              {rightPanelTab === 'receipt' ? (
               <div className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-slate-800 dark:bg-[#131816]">
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="flex items-center gap-2 font-display text-base font-bold">
@@ -1488,6 +1653,15 @@ export default function App() {
                           >
                             <CheckSquare className="h-3.5 w-3.5" />
                             {t(lang, 'inStoreMode')}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={openMapView}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-600/40 bg-emerald-50/80 px-2.5 py-1.5 text-xs font-semibold text-emerald-800 transition hover:bg-emerald-100 dark:border-emerald-500/40 dark:bg-emerald-950/40 dark:text-emerald-300"
+                          >
+                            <MapIcon className="h-3.5 w-3.5" />
+                            {t(lang, 'viewRouteOnMap')}
                           </button>
 
                           <button
@@ -1684,21 +1858,113 @@ export default function App() {
                   </div>
                 )}
               </div>
-
-              {/* Interactive Google Map */}
-              <div className="space-y-2 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-slate-800 dark:bg-[#131816]">
-                <div className="flex items-center justify-between">
-                  <h3 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {t(lang, 'routeMapTitle')}
-                  </h3>
-                  <span className="text-[10px] text-slate-400">{t(lang, 'clickMapHint')}</span>
+              ) : (
+              /* Dedicated Interactive Google Map View */
+              <div className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-slate-800 dark:bg-[#131816]">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                      <MapIcon className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                      {t(lang, 'routeMapTitle')}
+                    </h3>
+                    <p className="mt-0.5 text-[10px] text-slate-400">{t(lang, 'clickMapHint')}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={openReceiptView}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-semibold text-slate-700 transition hover:border-emerald-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
+                  >
+                    <ShoppingBag className="h-3.5 w-3.5" />
+                    {t(lang, 'backToReceipt')}
+                  </button>
                 </div>
+
+                {cart.length === 0 ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 p-3 text-xs dark:border-slate-800 dark:bg-slate-900/40">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      {t(lang, 'mapEmptyCartHint')}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleLoadDemoBasket}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-emerald-800 dark:bg-emerald-600"
+                    >
+                      <Route className="h-3.5 w-3.5" />
+                      {t(lang, 'loadDemoBasket')}
+                    </button>
+                  </div>
+                ) : (
+                  optimization &&
+                  activePlan && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-1 rounded-xl border border-slate-200 bg-slate-100/90 p-0.5 dark:border-slate-800 dark:bg-slate-900">
+                        {(
+                          [
+                            { id: 'optimal', label: t(lang, 'optOptimal') },
+                            { id: 'nearest', label: t(lang, 'optNearest') },
+                            { id: 'cheapest', label: t(lang, 'optCheapest') },
+                          ] as { id: OptimizeMode; label: string }[]
+                        ).map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => setOptimizeMode(opt.id)}
+                            className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
+                              optimizeMode === opt.id
+                                ? 'bg-white text-emerald-800 shadow-xs dark:bg-emerald-600 dark:text-white'
+                                : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/80 px-3 py-2 text-[11px] tabular-nums dark:border-slate-800 dark:bg-slate-900/60">
+                        <span className="inline-flex items-center gap-1 font-semibold text-slate-700 dark:text-slate-200">
+                          <Route className="h-3.5 w-3.5 text-emerald-700 dark:text-emerald-400" />
+                          {activePlan.isRealRoute ? t(lang, 'realRouteBadge') : t(lang, 'estimatedBadge')}:{' '}
+                          {activePlan.distanceKm.toFixed(1)} {t(lang, 'kmUnit')} · {activePlan.durationMinutes} {t(lang, 'minUnit')}
+                        </span>
+                        <span className="font-semibold text-amber-700 dark:text-amber-400">
+                          {t(lang, 'fuelCostLabel')}: {activePlan.fuelCost.toFixed(2)} {cur}
+                        </span>
+                        <span className="font-bold text-slate-900 dark:text-white">
+                          {t(lang, 'realTotalLabel')}: {activePlan.realTotal.toFixed(2)} {cur}
+                        </span>
+                      </div>
+                      {activePlan.stops.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {activePlan.stops.map((stop, idx) => {
+                            const chain = getChainById(stop.branch.chainId);
+                            return (
+                              <span
+                                key={stop.branch.id}
+                                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-medium dark:border-slate-700 dark:bg-slate-900"
+                              >
+                                <span
+                                  className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                                  style={{ backgroundColor: chain.color }}
+                                >
+                                  {idx + 1}
+                                </span>
+                                <span className="truncate">{stop.branch.name}</span>
+                              </span>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )
+                )}
+
                 <RouteMap
                   center={cityCenter}
                   startLocation={startLocation}
                   stops={activePlan?.stops || []}
                   allOpenBranches={openBranches}
                   encodedPolyline={activePlan?.encodedPolyline}
+                  loadingRoute={loadingRoute}
+                  loadingLabel={t(lang, 'routeCalculating')}
                   onSelectStartLocation={(pos) =>
                     setPrefs((p) => ({
                       ...p,
@@ -1709,17 +1975,66 @@ export default function App() {
                   routeError={
                     realRouteInfo?.key === routeKey ? realRouteInfo?.error || null : null
                   }
-                  height="340px"
+                  height="420px"
                 />
+
+                {activePlan && (
+                  <a
+                    href={activePlan.googleMapsUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-slate-900 py-2.5 text-xs font-semibold text-white transition hover:bg-slate-700 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                  >
+                    <Navigation className="h-4 w-4" />
+                    <span>{t(lang, 'openInGoogleMaps')}</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+
                 <p className="text-[10px] text-slate-400">{t(lang, 'mapAttributionNote')}</p>
               </div>
+              )}
             </div>
           </section>
         </div>
-        <footer className="mt-8 border-t border-slate-200/80 pt-4 text-center text-[11px] text-slate-400 dark:border-slate-800">
-          CoșSmart MD · v3.1 · 390 produse cu fotografii locale
+        <footer className="mt-8 border-t border-slate-200/80 pb-16 pt-4 text-center text-[11px] text-slate-400 lg:pb-4 dark:border-slate-800">
+          CoșSmart MD · v3.2 · 390 produse cu fotografii locale
         </footer>
       </main>
+
+      {/* Floating mobile cart bar when browsing catalog */}
+      {mobileSection === 'catalog' && totalCartItems > 0 && (
+        <div className="fixed inset-x-3 bottom-3 z-20 flex items-center justify-between gap-2 rounded-2xl border border-slate-700 bg-slate-900/95 px-3.5 py-2.5 text-xs text-white shadow-xl backdrop-blur-md lg:hidden dark:border-emerald-500/40">
+          <div className="min-w-0 truncate tabular-nums">
+            <span className="font-bold">
+              {totalCartItems} {t(lang, 'qtyLabel')}
+            </span>
+            {activePlan && (
+              <span className="ml-1.5 text-emerald-300">
+                {activePlan.realTotal.toFixed(2)} {cur}
+              </span>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5">
+            <button
+              type="button"
+              onClick={openReceiptView}
+              className="inline-flex items-center gap-1 rounded-lg bg-white/15 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-white/25"
+            >
+              <ShoppingBag className="h-3.5 w-3.5" />
+              {t(lang, 'basketTitle')}
+            </button>
+            <button
+              type="button"
+              onClick={openMapView}
+              className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-emerald-500"
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              {t(lang, 'mapBtn')}
+            </button>
+          </div>
+        </div>
+      )}
 
       {!prefs.onboardingDone && (
         <OnboardingModal

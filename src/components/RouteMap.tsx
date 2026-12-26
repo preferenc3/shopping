@@ -19,10 +19,22 @@ interface RouteMapProps {
   encodedPolyline?: string;
   onSelectStartLocation: (pos: LatLng) => void;
   routeError?: string | null;
+  loadingRoute?: boolean;
+  loadingLabel?: string;
   height?: string;
 }
 
-function PolylineOverlay({ encodedPolyline, stops, startLocation }: { encodedPolyline?: string; stops: RouteStop[]; startLocation: LatLng }) {
+function PolylineOverlay({
+  encodedPolyline,
+  stops,
+  startLocation,
+  loadingRoute,
+}: {
+  encodedPolyline?: string;
+  stops: RouteStop[];
+  startLocation: LatLng;
+  loadingRoute?: boolean;
+}) {
   const map = useMap();
   const geometryLib = useMapsLibrary('geometry');
 
@@ -36,7 +48,7 @@ function PolylineOverlay({ encodedPolyline, stops, startLocation }: { encodedPol
         path,
         map,
         strokeColor: '#059669',
-        strokeOpacity: 0.9,
+        strokeOpacity: 0.92,
         strokeWeight: 5,
       });
       if (path.length > 1) {
@@ -50,29 +62,31 @@ function PolylineOverlay({ encodedPolyline, stops, startLocation }: { encodedPol
         ...stops.map((s) => s.branch.position),
         startLocation,
       ];
-      polyline = new google.maps.Polyline({
-        path,
-        map,
-        strokeColor: '#059669',
-        strokeOpacity: 0.65,
-        strokeWeight: 3,
-        icons: [
-          {
-            icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 },
-            offset: '0',
-            repeat: '16px',
-          },
-        ],
-      });
       const bounds = new google.maps.LatLngBounds();
       for (const p of path) bounds.extend(p);
       map.fitBounds(bounds, 48);
+      if (!loadingRoute) {
+        polyline = new google.maps.Polyline({
+          path,
+          map,
+          strokeColor: '#059669',
+          strokeOpacity: 0.65,
+          strokeWeight: 3,
+          icons: [
+            {
+              icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, scale: 3 },
+              offset: '0',
+              repeat: '16px',
+            },
+          ],
+        });
+      }
     }
 
     return () => {
       polyline?.setMap(null);
     };
-  }, [map, geometryLib, encodedPolyline, stops, startLocation]);
+  }, [map, geometryLib, encodedPolyline, stops, startLocation, loadingRoute]);
 
   return null;
 }
@@ -94,6 +108,8 @@ export function RouteMap({
   encodedPolyline,
   onSelectStartLocation,
   routeError,
+  loadingRoute,
+  loadingLabel,
   height = '420px',
 }: RouteMapProps) {
   const envApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
@@ -171,7 +187,12 @@ export function RouteMap({
           {routeError}
         </div>
       )}
-      <div className="overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-700" style={{ width: '100%', height }}>
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 shadow-sm dark:border-slate-700" style={{ width: '100%', height }}>
+        {loadingRoute && (
+          <div className="pointer-events-none absolute left-3 top-3 z-10 rounded-lg bg-slate-900/85 px-2.5 py-1 text-[11px] font-medium text-white shadow-sm">
+            {loadingLabel || 'Se calculează traseul pe șosea...'}
+          </div>
+        )}
         <APIProvider apiKey={apiKey} libraries={['geometry', 'marker']}>
           <GoogleMap
             defaultCenter={center}
@@ -191,7 +212,12 @@ export function RouteMap({
             }}
           >
             <MapPanController center={stops.length === 0 ? startLocation : center} />
-            <PolylineOverlay encodedPolyline={encodedPolyline} stops={stops} startLocation={startLocation} />
+            <PolylineOverlay
+              encodedPolyline={encodedPolyline}
+              stops={stops}
+              startLocation={startLocation}
+              loadingRoute={loadingRoute}
+            />
 
             {/* Start / Home marker */}
             <AdvancedMarker position={startLocation} title="Start / Acasă">

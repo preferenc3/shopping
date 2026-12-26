@@ -215,7 +215,7 @@ export function ProposePriceModal({
           <select
             value={chainId}
             onChange={(e) => handleChainChange(e.target.value)}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-900"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           >
             {availableChains.map((c) => (
               <option key={c.id} value={c.id}>
@@ -246,7 +246,7 @@ export function ProposePriceModal({
               value={proposedPrice}
               onChange={(e) => setProposedPrice(e.target.value)}
               placeholder="8.00"
-              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 tabular-nums focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
             />
           </div>
         </div>
@@ -261,7 +261,7 @@ export function ProposePriceModal({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             placeholder={t(lang, 'notePlaceholder')}
-            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900"
+            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-emerald-600 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
           />
         </div>
 

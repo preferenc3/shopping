@@ -6,6 +6,11 @@
   :root {
     --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
     --font-display: 'Plus Jakarta Sans', 'Inter', -apple-system, sans-serif;
+    color-scheme: light;
+  }
+
+  .dark {
+    color-scheme: dark;
   }
 
   body {
@@ -17,6 +22,19 @@
   .dark body {
     background-color: #0b0e0d;
     color: #e6ebe8;
+  }
+
+  input, select, textarea {
+    color: #0f172a;
+  }
+  input::placeholder, textarea::placeholder {
+    color: #94a3b8;
+  }
+  .dark input, .dark select, .dark textarea {
+    color: #f1f5f9;
+  }
+  .dark input::placeholder, .dark textarea::placeholder {
+    color: #94a3b8;
   }
 
   h1, h2, h3, .font-display {

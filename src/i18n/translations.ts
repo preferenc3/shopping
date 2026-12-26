@@ -162,6 +162,12 @@ export const TRANSLATIONS = {
     showingOf: 'Afișate {shown} din {total} produse',
     showMoreProducts: 'Arată mai multe produse (+{count})',
     showAllProducts: 'Arată toate',
+    mapBtn: 'Hartă',
+    catalogTabBtn: 'Catalog',
+    viewRouteOnMap: 'Vezi pe hartă',
+    backToReceipt: 'Înapoi la bon',
+    routeCalculating: 'Se calculează traseul pe șosea...',
+    mapEmptyCartHint: 'Adaugă produse în coș sau încarcă exemplul pentru a trasa drumul rutier între magazine.',
   },
   ru: {
     appName: 'CoșSmart',
@@ -324,6 +330,12 @@ export const TRANSLATIONS = {
     showingOf: 'Показано {shown} из {total} товаров',
     showMoreProducts: 'Показать ещё товары (+{count})',
     showAllProducts: 'Показать все',
+    mapBtn: 'Карта',
+    catalogTabBtn: 'Каталог',
+    viewRouteOnMap: 'На карте',
+    backToReceipt: 'К чеку',
+    routeCalculating: 'Расчёт маршрута по дорогам...',
+    mapEmptyCartHint: 'Добавьте товары в корзину или загрузите пример, чтобы построить маршрут по дорогам.',
   },
   en: {
     appName: 'CoșSmart',
@@ -486,6 +498,12 @@ export const TRANSLATIONS = {
     showingOf: 'Showing {shown} of {total} products',
     showMoreProducts: 'Show more products (+{count})',
     showAllProducts: 'Show all',
+    mapBtn: 'Map',
+    catalogTabBtn: 'Catalog',
+    viewRouteOnMap: 'View on map',
+    backToReceipt: 'Back to receipt',
+    routeCalculating: 'Calculating road route...',
+    mapEmptyCartHint: 'Add products to your cart or load the sample to plot the driving route between stores.',
   },
 } as const;
 
