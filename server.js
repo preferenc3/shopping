@@ -1,5 +1,6 @@
 import path from 'node:path';
 import fs from 'node:fs';
+import { gzipSync } from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { initializeApp as initAdminApp, getApps } from 'firebase-admin/app';
@@ -88,7 +89,7 @@ async function ensureCatalogSeeded() {
       }
       catalogCache = { data: null, expiresAt: 0 };
       console.log(
-        `Synced v2 catalog (${SEED_PRODUCTS.length} products, ${allOps.length - SEED_PRODUCTS.length} offers; preserved ${protectedOfferIds.size} admin offers) into ${firebaseConfig.firestoreDatabaseId}.`
+        `Synced catalog (${SEED_PRODUCTS.length} products, ${allOps.length - SEED_PRODUCTS.length} offers; preserved ${protectedOfferIds.size} admin offers) into ${firebaseConfig.firestoreDatabaseId}.`
       );
     } catch (err) {
       console.error('Firestore seed/upgrade failed (will serve fallback):', err?.message || err);
@@ -163,12 +164,24 @@ async function forwardMaps(res, opts) {
   return res.status(200).json(r.data);
 }
 
+function sendCatalogBuffer(req, res, entry) {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Vary', 'Accept-Encoding');
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  const ae = String(req.headers['accept-encoding'] || '');
+  if (entry.gzipBuf && /\bgzip\b/i.test(ae)) {
+    res.setHeader('Content-Encoding', 'gzip');
+    return res.status(200).send(entry.gzipBuf);
+  }
+  return res.status(200).send(entry.rawBuf);
+}
+
 // Public catalog endpoint served from Firestore (so visitors can browse without login)
 app.get('/api/catalog', async (req, res) => {
   const wantsRefresh = req.query?.refresh === '1';
   const allowRefresh = wantsRefresh ? await isVerifiedAdminRequest(req) : false;
-  if (!allowRefresh && catalogCache.data && Date.now() < catalogCache.expiresAt) {
-    return res.json(catalogCache.data);
+  if (!allowRefresh && catalogCache.rawBuf && Date.now() < catalogCache.expiresAt) {
+    return sendCatalogBuffer(req, res, catalogCache);
   }
   try {
     await ensureCatalogSeeded();
@@ -183,16 +196,22 @@ app.get('/api/catalog', async (req, res) => {
       ? SEED_OFFERS
       : offerSnap.docs.map((d) => ({ ...d.data(), id: d.id }));
     const payload = { products, offers, chains: STORE_CHAINS, syncedFromDb: !prodSnap.empty };
-    catalogCache = { data: payload, expiresAt: Date.now() + 60_000 };
-    return res.json(payload);
+    const rawBuf = Buffer.from(JSON.stringify(payload), 'utf8');
+    const gzipBuf = gzipSync(rawBuf);
+    catalogCache = { data: payload, rawBuf, gzipBuf, expiresAt: Date.now() + 120_000 };
+    return sendCatalogBuffer(req, res, catalogCache);
   } catch (err) {
     console.error('Error reading catalog from Firestore:', err?.message || err);
-    return res.json({
-      products: SEED_PRODUCTS,
-      offers: SEED_OFFERS,
-      chains: STORE_CHAINS,
-      syncedFromDb: false,
-    });
+    const fallback = Buffer.from(
+      JSON.stringify({
+        products: SEED_PRODUCTS,
+        offers: SEED_OFFERS,
+        chains: STORE_CHAINS,
+        syncedFromDb: false,
+      }),
+      'utf8'
+    );
+    return sendCatalogBuffer(req, res, { rawBuf: fallback, gzipBuf: gzipSync(fallback) });
   }
 });
 
@@ -200,7 +219,7 @@ app.get('/api/catalog', async (req, res) => {
 app.post('/api/catalog/invalidate', async (req, res) => {
   const ok = await isVerifiedAdminRequest(req);
   if (!ok) return res.status(403).json({ error: 'Admin authentication required.' });
-  catalogCache = { data: null, expiresAt: 0 };
+  catalogCache = { data: null, rawBuf: null, gzipBuf: null, expiresAt: 0 };
   return res.json({ ok: true });
 });
 

@@ -218,6 +218,9 @@ export const JYSK_CATEGORIES = [
   'prosoape-98',
   'cutie-depozitare-169',
   'lenjerii-de-pat-30',
+  'cuverturi-19',
+  'cear-afuri-4',
+  'oglinzi-241',
   'becuri-i-baterii-226',
   'zilnic-pre-mic-407',
 ];
@@ -462,52 +465,89 @@ export async function searchJyskMoldova(query, lang = 'ro') {
   }
 }
 
-export async function searchMaximumMoldova(query) {
+function normalizeSearchText(str) {
+  return String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export async function searchMaximumMoldova(query, lang = 'ro', limit = 20) {
   const q = String(query || '').trim();
   if (!q) return [];
-  const cacheKey = `maximum:${q.toLowerCase()}`;
+  const safeLang = lang === 'ru' ? 'ru' : 'ro';
+  const maxItems = Math.max(1, Math.min(80, Number(limit) || 20));
+  const cacheKey = `maximum:${safeLang}:${maxItems}:${q.toLowerCase()}`;
   const hit = getCached(cacheKey);
   if (hit) return hit;
 
   try {
-    const url = `https://maximum.md/ro/search?query=${encodeURIComponent(q)}`;
-    const resp = await fetchWithTimeout(url, {
-      headers: { Accept: 'text/html' },
-    });
+    const url = `https://maximum.md/${safeLang}/search?query=${encodeURIComponent(q)}`;
+    const resp = await fetchWithTimeout(
+      url,
+      { headers: { Accept: 'text/html' } },
+      10000
+    );
     if (!resp.ok) return [];
     const html = await resp.text();
+    const cards = html.split('class="js-content product__item').slice(1);
     const out = [];
     const seen = new Set();
 
-    const re = /<img[^>]+(?:data-src|src)="(https:\/\/i\.simpalsmedia\.com\/thumbor\/[^"]+\.(?:jpg|jpeg|webp|png))"[^>]*alt="([^"]*)"/gi;
-    let m;
-    while ((m = re.exec(html)) !== null && out.length < 20) {
-      let imgUrl = safeEncodeUrl(
-        m[1].replace('/thumbor/239x0/', '/thumbor/500x0/').replace('/thumbor/250x0/', '/thumbor/500x0/')
+    for (const c of cards) {
+      if (out.length >= maxItems) break;
+      const idMatch = c.match(/href="\/(?:ro|ru)\/(\d+)\/"/);
+      const imgMatch = c.match(
+        /class="product__item__image"[\s\S]{0,500}?(?:data-src|src)="(https:\/\/i\.simpalsmedia\.com\/thumbor\/[^"]+\.(?:jpg|jpeg|webp|png))"/i
       );
-      const title = decodeHtmlEntities(m[2]);
-      if (!title || seen.has(imgUrl)) continue;
-      seen.add(imgUrl);
+      const titleMatch = c.match(
+        /class="product__item__title"[\s\S]{0,400}?<a[^>]*>([\s\S]*?)<\/a>/i
+      );
+      const curPriceMatch = c.match(
+        /class="product__item__price-current"[\s\S]{0,250}?<span>([\d\s.,]+)<\/span>/i
+      );
+      const oldPriceMatch = c.match(
+        /class="product__item__price-old"[\s\S]{0,250}?<span>([\d\s.,]+)<\/span>/i
+      );
+      if (!imgMatch || !titleMatch) continue;
 
-      const snippet = html.slice(m.index, m.index + 900);
-      const priceMatch = snippet.match(/(\d[\d\s]{0,6}(?:[.,]\d{1,2})?)\s*(?:lei|MDL)/i);
-      const priceMdl = priceMatch
-        ? Number(priceMatch[1].replace(/\s+/g, '').replace(',', '.'))
+      const imgUrl = safeEncodeUrl(
+        imgMatch[1]
+          .replace('/thumbor/239x0/', '/thumbor/500x0/')
+          .replace('/thumbor/250x0/', '/thumbor/500x0/')
+      );
+      const title = decodeHtmlEntities(titleMatch[1].replace(/<[^>]+>/g, ' '));
+      const maxId = idMatch?.[1] || '';
+      const dedupeKey = maxId || imgUrl;
+      if (!title || seen.has(dedupeKey)) continue;
+      seen.add(dedupeKey);
+
+      const priceMdl = curPriceMatch
+        ? Number(curPriceMatch[1].replace(/\s+/g, '').replace(',', '.'))
         : 0;
+      const oldPriceRaw = oldPriceMatch
+        ? Number(oldPriceMatch[1].replace(/\s+/g, '').replace(',', '.'))
+        : null;
+      const oldPriceMdl =
+        Number.isFinite(oldPriceRaw) && oldPriceRaw > priceMdl ? oldPriceRaw : null;
+
       out.push({
-        id: `maximum_${imgUrl.replace(/[^a-zA-Z0-9]/g, '').slice(-20)}`,
+        id: `maximum_${maxId || imgUrl.replace(/[^a-zA-Z0-9]/g, '').slice(-20)}`,
+        maxId,
         source: 'maximum',
         chainId: 'terminal',
         shopTitle: 'Maximum',
         title,
-        brand: '',
+        brand: /\blego\b/i.test(title) ? 'LEGO' : 'Maximum',
         unit: '1 buc',
-        ean: '',
-        priceMdl: Number.isFinite(priceMdl) ? priceMdl : 0,
-        oldPriceMdl: null,
+        ean: maxId,
+        priceMdl: Number.isFinite(priceMdl) && priceMdl > 0 ? priceMdl : 0,
+        oldPriceMdl,
         imageUrl: imgUrl,
         imageLargeUrl: imgUrl,
-        dealUrl: url,
+        dealUrl: maxId ? `https://maximum.md/${safeLang}/${maxId}/` : url,
       });
     }
 
@@ -555,6 +595,9 @@ export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = '
   if (q.length < 2) return [];
   const safeCity = city === 'chisinau' ? 'chisinau' : 'balti';
   const zakazStores = ZAKAZ_STORES[safeCity];
+  const normQ = normalizeSearchText(q);
+  const tokens = normQ.split(/\s+/).filter((w) => w.length >= 2);
+  const isLegoQuery = normQ.includes('lego') && !normQ.includes('construct') && !normQ.includes('set');
 
   const settled = await Promise.allSettled([
     searchZakazStore(zakazStores[0].id, q, lang),
@@ -562,7 +605,8 @@ export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = '
     searchMooldoDeals(q, lang),
     searchJyskMoldova(q, lang),
     searchBucuriaCatalog(q),
-    searchMaximumMoldova(q),
+    searchMaximumMoldova(q, lang, 24),
+    isLegoQuery ? searchMaximumMoldova(`set de constructie ${q}`, lang, 30) : Promise.resolve([]),
   ]);
 
   const metroRes = settled[0].status === 'fulfilled' ? settled[0].value : [];
@@ -570,9 +614,34 @@ export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = '
   const mooldoRes = settled[2].status === 'fulfilled' ? settled[2].value : { products: [] };
   const jyskRes = settled[3].status === 'fulfilled' ? settled[3].value : [];
   const bucuriaRes = settled[4].status === 'fulfilled' ? settled[4].value : [];
-  const maximumRes = settled[5].status === 'fulfilled' ? settled[5].value : [];
+  const maxDirectRes = settled[5].status === 'fulfilled' ? settled[5].value : [];
+  const maxLegoSetsRes = settled[6].status === 'fulfilled' ? settled[6].value : [];
+  const maximumRes = [...maxLegoSetsRes, ...maxDirectRes];
 
-  // Interleave real studio results from METRO/Bonus/JYSK/Bucuria/Maximum with live flyer deals from Mooldo
+  // Prioritize strict token matches so fuzzy matches like "Gogoși Lago" don't pollute "lego" searches
+  const filterRelevant = (list) => {
+    if (tokens.length === 0) return list;
+    return list.filter((it) => {
+      const hay = normalizeSearchText(`${it.title || ''} ${it.brand || ''}`);
+      return tokens.every((tok) => hay.includes(tok));
+    });
+  };
+
+  const relSources = [
+    filterRelevant(maxLegoSetsRes),
+    filterRelevant(mooldoRes.products),
+    filterRelevant(jyskRes),
+    filterRelevant(bucuriaRes),
+    filterRelevant(metroRes),
+    filterRelevant(bonusRes),
+    filterRelevant(maxDirectRes),
+  ];
+
+  const hasStrictMatches = relSources.some((arr) => arr.length > 0);
+  const lists = hasStrictMatches
+    ? relSources
+    : [mooldoRes.products, jyskRes, bucuriaRes, metroRes, bonusRes, maximumRes];
+
   const combined = [];
   const seenUrls = new Set();
   const pushUnique = (item) => {
@@ -581,21 +650,12 @@ export async function searchLiveMoldovaCatalog({ query, city = 'balti', lang = '
     combined.push(item);
   };
 
-  const maxLen = Math.max(
-    mooldoRes.products.length,
-    metroRes.length,
-    bonusRes.length,
-    jyskRes.length,
-    bucuriaRes.length,
-    maximumRes.length
-  );
+  const maxLen = Math.max(...lists.map((l) => l.length), 0);
   for (let i = 0; i < maxLen; i++) {
-    if (mooldoRes.products[i]) pushUnique(mooldoRes.products[i]);
-    if (jyskRes[i]) pushUnique(jyskRes[i]);
-    if (bucuriaRes[i]) pushUnique(bucuriaRes[i]);
-    if (metroRes[i]) pushUnique(metroRes[i]);
-    if (bonusRes[i]) pushUnique(bonusRes[i]);
-    if (maximumRes[i]) pushUnique(maximumRes[i]);
+    for (const list of lists) {
+      if (list[i]) pushUnique(list[i]);
+      if (combined.length >= 30) break;
+    }
     if (combined.length >= 30) break;
   }
 

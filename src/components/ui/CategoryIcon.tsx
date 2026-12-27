@@ -12,6 +12,10 @@ import {
   SprayCan,
   Armchair,
   Plug,
+  Puzzle,
+  Snowflake,
+  Droplets,
+  PawPrint,
   Tag,
 } from 'lucide-react';
 
@@ -25,6 +29,8 @@ export function CategoryIcon({ categoryId, className = 'h-3.5 w-3.5' }: Category
   switch (categoryId) {
     case 'all':
       return <LayoutGrid {...props} />;
+    case 'toys':
+      return <Puzzle {...props} />;
     case 'bakery':
       return <Croissant {...props} />;
     case 'dairy':
@@ -33,6 +39,8 @@ export function CategoryIcon({ categoryId, className = 'h-3.5 w-3.5' }: Category
       return <Apple {...props} />;
     case 'meat':
       return <Beef {...props} />;
+    case 'frozen':
+      return <Snowflake {...props} />;
     case 'pantry':
       return <Wheat {...props} />;
     case 'sweets':
@@ -43,6 +51,10 @@ export function CategoryIcon({ categoryId, className = 'h-3.5 w-3.5' }: Category
       return <CupSoda {...props} />;
     case 'household':
       return <SprayCan {...props} />;
+    case 'personal':
+      return <Droplets {...props} />;
+    case 'pets':
+      return <PawPrint {...props} />;
     case 'home':
       return <Armchair {...props} />;
     case 'electronics':

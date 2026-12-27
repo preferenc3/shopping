@@ -269,17 +269,21 @@ export const STORE_CHAINS = [
 
 export const PRODUCT_CATEGORIES = [
   { id: 'all', ro: 'Toate', ru: 'Все', en: 'All' },
+  { id: 'toys', ro: 'Jucării, LEGO & Copii', ru: 'Игрушки, LEGO и детям', en: 'Toys, LEGO & Kids' },
   { id: 'bakery', ro: 'Pâine & Patiserie', ru: 'Хлеб и выпечка', en: 'Bakery' },
   { id: 'dairy', ro: 'Lactate & Ouă', ru: 'Молочное и яйца', en: 'Dairy & Eggs' },
   { id: 'produce', ro: 'Fructe & Legume', ru: 'Фрукты и овощи', en: 'Produce' },
-  { id: 'meat', ro: 'Carne & Mezeluri', ru: 'Мясо и колбасы', en: 'Meat & Deli' },
-  { id: 'pantry', ro: 'Băcănie & Ulei', ru: 'Бакалея и масло', en: 'Pantry' },
+  { id: 'meat', ro: 'Carne & Pește', ru: 'Мясо и рыба', en: 'Meat & Fish' },
+  { id: 'frozen', ro: 'Congelate & Înghețată', ru: 'Заморозка и мороженое', en: 'Frozen & Ice Cream' },
+  { id: 'pantry', ro: 'Băcănie & Conserve', ru: 'Бакалея и консервы', en: 'Pantry & Canned' },
   { id: 'sweets', ro: 'Bomboane & Dulciuri', ru: 'Конфеты и сладости', en: 'Sweets' },
   { id: 'snacks', ro: 'Chipsuri & Gustări', ru: 'Чипсы и снеки', en: 'Snacks' },
   { id: 'drinks', ro: 'Băuturi & Cafea', ru: 'Напитки и кофе', en: 'Drinks & Coffee' },
   { id: 'household', ro: 'Detergenți & Curățenie', ru: 'Химия и уборка', en: 'Cleaning' },
-  { id: 'home', ro: 'Casă & Textile', ru: 'Дом и текстиль', en: 'Home & Living' },
-  { id: 'electronics', ro: 'Electrice & Utile', ru: 'Электротовары', en: 'Electronics' },
+  { id: 'personal', ro: 'Igienă & Cosmetice', ru: 'Гигиена и косметика', en: 'Personal Care' },
+  { id: 'pets', ro: 'Animale de companie', ru: 'Зоотовары', en: 'Pet Supplies' },
+  { id: 'home', ro: 'Casă, Bucătărie & Auto', ru: 'Дом, кухня и авто', en: 'Home, Kitchen & Auto' },
+  { id: 'electronics', ro: 'Electrice & Gadgeturi', ru: 'Техника и гаджеты', en: 'Electronics & Gadgets' },
 ];
 
 export function getChainById(chainId) {

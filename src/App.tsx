@@ -416,16 +416,21 @@ export default function App() {
   }, [products, browseMode, selectedChainFilter, offersByProduct]);
 
   const filteredProducts = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const norm = (s: string) =>
+      s
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase();
+    const tokens = norm(searchQuery.trim()).split(/\s+/).filter(Boolean);
     return products.filter((p) => {
       if (selectedCategory !== 'all' && p.category !== selectedCategory) return false;
       if (browseMode === 'store') {
         const prodOffers = offersByProduct.get(p.id) || [];
         if (!prodOffers.some((o) => o.chainId === selectedChainFilter)) return false;
       }
-      if (!q) return true;
-      const hay = `${p.nameRo} ${p.nameRu} ${p.nameEn} ${p.brand || ''} ${p.searchKeywords || ''}`.toLowerCase();
-      return hay.includes(q);
+      if (tokens.length === 0) return true;
+      const hay = norm(`${p.nameRo} ${p.nameRu} ${p.nameEn} ${p.brand || ''} ${p.searchKeywords || ''}`);
+      return tokens.every((tok) => hay.includes(tok));
     });
   }, [products, selectedCategory, browseMode, selectedChainFilter, offersByProduct, searchQuery]);
 
@@ -1247,8 +1252,21 @@ export default function App() {
                       <span>Se încarcă catalogul...</span>
                     </div>
                   ) : filteredProducts.length === 0 ? (
-                    <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#131816]">
-                      {t(lang, 'noProductsFound')}
+                    <div className="space-y-3 rounded-2xl border border-dashed border-slate-300 bg-white p-10 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-[#131816]">
+                      <p>{t(lang, 'noProductsFound')}</p>
+                      {searchQuery.trim().length >= 2 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setLiveQuery(searchQuery.trim());
+                            setBrowseMode('live');
+                          }}
+                          className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-700 px-4 py-2 text-xs font-semibold text-white transition hover:bg-emerald-800 dark:bg-emerald-600 dark:hover:bg-emerald-500"
+                        >
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>{t(lang, 'searchLiveFallback', { q: searchQuery.trim() })}</span>
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <div className="space-y-3">
@@ -1998,7 +2016,7 @@ export default function App() {
           </section>
         </div>
         <footer className="mt-8 border-t border-slate-200/80 pb-16 pt-4 text-center text-[11px] text-slate-400 lg:pb-4 dark:border-slate-800">
-          CoșSmart MD · v3.2 · 390 produse cu fotografii locale
+          CoșSmart MD · v4.0 · {products.length} {t(lang, 'productsCount')} cu fotografii locale
         </footer>
       </main>
 

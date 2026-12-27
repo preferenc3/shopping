@@ -34,7 +34,7 @@ export const TRANSLATIONS = {
     liveNoResults: 'Nu am găsit oferte live pentru această căutare.',
     liveOldPrice: 'preț vechi',
     selectStorePrompt: 'Alege magazinul',
-    searchProductPlaceholder: 'Caută produs (pâine, bomboane, chipsuri, detergent)...',
+    searchProductPlaceholder: 'Caută produs (pâine, lego, bomboane, chipsuri, detergent)...',
     allChains: 'Toate magazinele',
     priceFixed: 'Fix',
     priceApprox: 'Est.',
@@ -168,6 +168,7 @@ export const TRANSLATIONS = {
     backToReceipt: 'Înapoi la bon',
     routeCalculating: 'Se calculează traseul pe șosea...',
     mapEmptyCartHint: 'Adaugă produse în coș sau încarcă exemplul pentru a trasa drumul rutier între magazine.',
+    searchLiveFallback: 'Caută „{q}” în Oferte live',
   },
   ru: {
     appName: 'CoșSmart',
@@ -202,7 +203,7 @@ export const TRANSLATIONS = {
     liveNoResults: 'Ничего не найдено по этому запросу.',
     liveOldPrice: 'старая цена',
     selectStorePrompt: 'Выберите магазин',
-    searchProductPlaceholder: 'Поиск товара (хлеб, конфеты, чипсы, порошок)...',
+    searchProductPlaceholder: 'Поиск товара (хлеб, lego, конфеты, чипсы, порошок)...',
     allChains: 'Все магазины',
     priceFixed: 'Точная',
     priceApprox: 'Прибл.',
@@ -336,6 +337,7 @@ export const TRANSLATIONS = {
     backToReceipt: 'К чеку',
     routeCalculating: 'Расчёт маршрута по дорогам...',
     mapEmptyCartHint: 'Добавьте товары в корзину или загрузите пример, чтобы построить маршрут по дорогам.',
+    searchLiveFallback: 'Искать «{q}» в Живых ценах',
   },
   en: {
     appName: 'CoșSmart',
@@ -370,7 +372,7 @@ export const TRANSLATIONS = {
     liveNoResults: 'No live offers found for this query.',
     liveOldPrice: 'was',
     selectStorePrompt: 'Choose store',
-    searchProductPlaceholder: 'Search product (bread, candy, chips, detergent)...',
+    searchProductPlaceholder: 'Search product (bread, lego, candy, chips, detergent)...',
     allChains: 'All stores',
     priceFixed: 'Fixed',
     priceApprox: 'Est.',
@@ -504,6 +506,7 @@ export const TRANSLATIONS = {
     backToReceipt: 'Back to receipt',
     routeCalculating: 'Calculating road route...',
     mapEmptyCartHint: 'Add products to your cart or load the sample to plot the driving route between stores.',
+    searchLiveFallback: 'Search "{q}" in Live deals',
   },
 } as const;
 

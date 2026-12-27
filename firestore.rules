@@ -112,8 +112,8 @@ service cloud.firestore {
 
     function isKnownCategory(cat) {
       return cat in [
-        'bakery', 'dairy', 'produce', 'meat', 'pantry', 'sweets',
-        'snacks', 'drinks', 'household', 'home', 'electronics'
+        'toys', 'bakery', 'dairy', 'produce', 'meat', 'frozen', 'pantry', 'sweets',
+        'snacks', 'drinks', 'household', 'personal', 'pets', 'home', 'electronics'
       ];
     }
 
